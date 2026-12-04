@@ -1,134 +1,316 @@
 package com.dargeron.mkvtracks;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
-import android.database.Cursor;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.os.ParcelFileDescriptor;
-import android.os.SystemClock;
-import android.provider.DocumentsContract;
-import android.provider.OpenableColumns;
-import android.system.ErrnoException;
-import android.system.Os;
-import android.system.OsConstants;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import java.io.BufferedOutputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InterruptedIOException;
-import java.io.OutputStream;
+
+import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final int OPEN_FILE = 41, SAVE_FILE = 42;
-    private static final int BACKGROUND = 0xFFF3F7F5, INK = 0xFF122820;
-    private static final int MUTED = 0xFF456055, ACCENT = 0xFF006754, BORDER = 0xFFD4E1DA;
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private static final int OPEN_FILE = 41;
+    private static final int SAVE_FILE = 42;
+    private static final int NOTIFICATIONS = 43;
+    private static final int BACKGROUND = 0xFF0B1120;
+    private static final int PANEL = 0xFF141E32;
+    private static final int BORDER = 0xFF293950;
+    private static final int INK = 0xFFF2F6FC;
+    private static final int MUTED = 0xFFABBBD1;
+    private static final int MINT = 0xFF69F2D9;
+    private static final int AMBER = 0xFFFFC371;
+    private static final int ERROR = 0xFFFFABAB;
+
+    private final Runnable observer = this::render;
+    private ExtractionSession session;
+    private ScrollView scroll;
     private LinearLayout trackList;
-    private TextView filename, status;
+    private LinearLayout jobPanel;
+    private TextView filename;
+    private TextView status;
+    private TextView percent;
+    private TextView backgroundHint;
+    private GradientDrawable jobSurface;
     private ProgressBar progress;
-    private Button open, cancel;
-    private InputSource source;
-    private Matroska.Track pendingTrack;
+    private Button open;
+    private Button cancel;
+    private List<Matroska.Track> shownTracks;
+    private long pendingTrackNumber = -1;
     private String pendingExtension;
-    private Job running;
-    private boolean destroyed;
+    private Runnable pickerResult;
+    private boolean resumed;
 
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        session = ExtractionSession.get(this);
+        if (state != null) {
+            pendingTrackNumber = state.getLong("track", -1);
+            pendingExtension = state.getString("extension");
+        }
         buildInterface();
+        if (state != null) scroll.post(() -> scroll.scrollTo(0, state.getInt("scroll")));
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        session.observe(observer);
+    }
+
+    @Override
+    protected void onStop() {
+        session.removeObserver(observer);
+        super.onStop();
+    }
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        resumed = true;
+        deliverPickerResult();
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putLong("track", pendingTrackNumber);
+        state.putString("extension", pendingExtension);
+        state.putInt("scroll", scroll.getScrollY());
     }
 
     private void buildInterface() {
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(BACKGROUND);
-        scroll.setClipToPadding(false);
 
-        LinearLayout wrapper = new LinearLayout(this);
+        LinearLayout wrapper = column();
         wrapper.setGravity(Gravity.CENTER_HORIZONTAL);
-        wrapper.setOrientation(LinearLayout.VERTICAL);
-        wrapper.setPadding(dp(20), dp(24), dp(20), dp(30));
+        wrapper.setPadding(dp(18), dp(18), dp(18), dp(24));
         scroll.addView(wrapper);
 
         LinearLayout content = new LinearLayout(this) {
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
-                int width = Math.min(dp(680), MeasureSpec.getSize(widthSpec));
+                int width = Math.min(dp(660), MeasureSpec.getSize(widthSpec));
                 super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
             }
         };
         content.setOrientation(LinearLayout.VERTICAL);
         wrapper.addView(content, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView heading = text("MKV Track Extractor", 30, INK, true);
-        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        content.addView(heading);
-        TextView description = text("Save an audio or subtitle track from a video.", 16, MUTED, false);
-        add(content, description, 6);
+        LinearLayout hero = new LinearLayout(this);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setPadding(dp(13), dp(13), dp(16), dp(13));
+        GradientDrawable gradient = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[] {0xFF1E3553, 0xFF111A2C});
+        gradient.setCornerRadius(dp(22));
+        gradient.setStroke(dp(1), BORDER);
+        hero.setBackground(gradient);
 
-        open = new Button(this);
-        open.setText("Open MKV file");
-        open.setAllCaps(false);
-        open.setTextSize(16);
-        open.setTextColor(Color.WHITE);
-        open.setMinHeight(dp(52));
-        open.setBackground(new RippleDrawable(ColorStateList.valueOf(0x36FFFFFF),
-                rounded(ACCENT, 0), null));
+        ImageView art = new ImageView(this);
+        art.setImageResource(R.drawable.track_art);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.setBackground(surface(BACKGROUND, 0, 15));
+        art.setClipToOutline(true);
+        art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        hero.addView(art, new LinearLayout.LayoutParams(dp(82), dp(82)));
+
+        TextView title = text("MKV Track Extractor", 28, INK, true);
+        title.setLetterSpacing(-0.02f);
+        title.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+        markHeading(title);
+        LinearLayout.LayoutParams titleLayout = new LinearLayout.LayoutParams(0, -2, 1);
+        titleLayout.setMarginStart(dp(15));
+        hero.addView(title, titleLayout);
+        add(content, hero, 0);
+
+        open = button("Open MKV", MINT, 0xFF082321, 0);
         open.setOnClickListener(view -> pickInput());
-        add(content, open, 20);
+        add(content, open, 14);
 
-        filename = text("", 17, INK, true);
-        filename.setVisibility(View.GONE);
-        add(content, filename, 18);
+        filename = text("", 15, INK, true);
+        filename.setMaxLines(2);
+        filename.setEllipsize(TextUtils.TruncateAt.END);
+        filename.setBackground(surface(PANEL, BORDER, 14));
+        filename.setPadding(dp(14), dp(11), dp(14), dp(11));
+        add(content, filename, 14);
 
-        status = text("Choose a video to see its tracks.", 14, MUTED, false);
+        jobPanel = column();
+        jobPanel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        jobSurface = surface(PANEL, BORDER, 16);
+        jobPanel.setBackground(jobSurface);
+        add(content, jobPanel, 12);
+
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        status = text("", 15, MUTED, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(content, status, 10);
+        statusRow.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+        percent = text("", 15, MINT, true);
+        percent.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        LinearLayout.LayoutParams percentLayout = new LinearLayout.LayoutParams(-2, -2);
+        percentLayout.setMarginStart(dp(12));
+        statusRow.addView(percent, percentLayout);
+        add(jobPanel, statusRow, 0);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setVisibility(View.GONE);
-        add(content, progress, 8);
+        progress.setMax(100);
+        progress.setProgressTintList(ColorStateList.valueOf(MINT));
+        progress.setIndeterminateTintList(ColorStateList.valueOf(MINT));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(BORDER));
+        add(jobPanel, progress, 8);
 
-        cancel = new Button(this);
-        cancel.setText("Cancel");
-        cancel.setAllCaps(false);
-        cancel.setVisibility(View.GONE);
-        cancel.setOnClickListener(view -> {
-            if (running != null) {
-                running.cancelled = true;
-                cancel.setEnabled(false);
-                status.setText("Cancelling…");
-            }
-        });
-        add(content, cancel, 4);
+        backgroundHint = text("You can leave the app or turn off the screen.", 13, MUTED, false);
+        add(jobPanel, backgroundHint, 4);
 
-        trackList = new LinearLayout(this);
-        trackList.setOrientation(LinearLayout.VERTICAL);
-        add(content, trackList, 8);
+        cancel = button("Cancel", PANEL, INK, BORDER);
+        cancel.setOnClickListener(view -> session.cancel());
+        add(jobPanel, cancel, 10);
+
+        trackList = column();
+        add(content, trackList, 0);
         setContentView(scroll);
     }
 
+    private void render() {
+        String name = session.filename();
+        filename.setText(name);
+        filename.setVisibility(name == null ? View.GONE : View.VISIBLE);
+        open.setText(name == null ? "Open MKV" : "Open another MKV");
+
+        ExtractionSession.Job job = session.current;
+        boolean busy = job != null;
+        open.setEnabled(!busy);
+        open.setAlpha(busy ? 0.45f : 1f);
+        if (!TextUtils.equals(status.getText(), session.status)) status.setText(session.status);
+        status.setTextColor(session.failed ? ERROR : session.saved ? MINT : busy ? INK : MUTED);
+        jobSurface.setStroke(dp(1), session.saved ? 0xFF326C65 : BORDER);
+
+        progress.setVisibility(busy ? View.VISIBLE : View.GONE);
+        backgroundHint.setVisibility(busy ? View.VISIBLE : View.GONE);
+        cancel.setVisibility(busy ? View.VISIBLE : View.GONE);
+        cancel.setEnabled(busy && !job.isCancelled());
+        cancel.setAlpha(cancel.isEnabled() ? 1f : 0.55f);
+        int value = busy ? job.progress : -1;
+        percent.setVisibility(value >= 0 ? View.VISIBLE : View.GONE);
+        percent.setText(value >= 0 ? value + "%" : "");
+        if (busy) {
+            progress.setIndeterminate(value < 0);
+            if (value >= 0) progress.setProgress(value, true);
+        }
+
+        List<Matroska.Track> tracks = session.tracks();
+        if (tracks != shownTracks) {
+            shownTracks = tracks;
+            trackList.removeAllViews();
+            addTracks(Matroska.AUDIO, "Audio", MINT, R.drawable.ic_audio);
+            addTracks(Matroska.SUBTITLE, "Subtitles", AMBER, R.drawable.ic_captions);
+        }
+        for (int i = 0; i < trackList.getChildCount(); i++) {
+            View row = trackList.getChildAt(i);
+            if (row.isClickable()) {
+                row.setEnabled(!busy);
+                row.setAlpha(busy ? 0.55f : 1f);
+            }
+        }
+    }
+
+    private void addTracks(int type, String title, int accent, int icon) {
+        boolean showHeading = true;
+        for (Matroska.Track track : shownTracks) {
+            if (track.type != type) continue;
+            if (showHeading) {
+                TextView heading = text(title, 20, accent, true);
+                markHeading(heading);
+                add(trackList, heading, 20);
+                showHeading = false;
+            }
+
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(68));
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(ripple(PANEL, BORDER, 14));
+
+            ImageView glyph = new ImageView(this);
+            glyph.setImageResource(icon);
+            glyph.setImageTintList(ColorStateList.valueOf(accent));
+            glyph.setBackground(surface(type == Matroska.AUDIO ? 0xFF1B3B40 : 0xFF433529, 0, 11));
+            glyph.setPadding(dp(8), dp(8), dp(8), dp(8));
+            row.addView(glyph, new LinearLayout.LayoutParams(dp(38), dp(38)));
+
+            String language = track.language();
+            String languageName = Locale.forLanguageTag(language).getDisplayName();
+            if (languageName.isEmpty() || "und".equals(language)) languageName = "Unknown language";
+            String label = track.name.isEmpty() ? languageName : track.name;
+            String details = "Track " + track.number + "  ·  " + track.codec;
+            if (!track.name.isEmpty()) details += "  ·  " + languageName;
+            if (track.isDefault) details += "  ·  Default";
+            if (track.forced) details += "  ·  Forced";
+
+            LinearLayout info = column();
+            info.addView(text(label, 16, INK, true));
+            add(info, text(details, 13, MUTED, false), 3);
+            LinearLayout.LayoutParams infoLayout = new LinearLayout.LayoutParams(0, -2, 1);
+            infoLayout.setMarginStart(dp(12));
+            infoLayout.setMarginEnd(dp(8));
+            row.addView(info, infoLayout);
+
+            ImageView export = new ImageView(this);
+            export.setImageResource(R.drawable.ic_export);
+            export.setImageTintList(ColorStateList.valueOf(accent));
+            row.addView(export, new LinearLayout.LayoutParams(dp(20), dp(20)));
+            row.setContentDescription("Save " + label + ". " + details);
+            row.setFocusable(true);
+            row.setOnClickListener(view -> chooseFormat(track));
+            add(trackList, row, 8);
+        }
+    }
+
     private void pickInput() {
-        if (running != null) return;
+        if (session.current != null) return;
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED
+                && !getPreferences(MODE_PRIVATE).getBoolean("asked_progress_notifications", false)) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("asked_progress_notifications", true).apply();
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, NOTIFICATIONS);
+            return;
+        }
+        launchInputPicker();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == NOTIFICATIONS && session.current == null) launchInputPicker();
+    }
+
+    private void launchInputPicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
@@ -140,132 +322,28 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         Uri uri = data == null ? null : data.getData();
         if (request == OPEN_FILE && result == RESULT_OK && uri != null) {
-            load(uri);
+            pickerResult = () -> session.open(uri);
         } else if (request == SAVE_FILE) {
-            Matroska.Track track = pendingTrack;
+            long trackNumber = pendingTrackNumber;
             String extension = pendingExtension;
-            pendingTrack = null;
+            pendingTrackNumber = -1;
             pendingExtension = null;
-            if (result == RESULT_OK && uri != null && track != null && source != null) {
-                extract(uri, track, extension);
-            } else if (result == RESULT_OK && uri != null && source == null) {
-                removeCreatedDocument(uri);
-                status.setText("Open the video again to resume.");
+            if (result == RESULT_OK && uri != null) {
+                pickerResult = () -> session.extract(uri, trackNumber, extension);
             }
         }
+        deliverPickerResult();
     }
 
-    private void load(Uri uri) {
-        Job job = begin("Reading MKV tracks…");
-        InputSource previous = source;
-        worker.execute(() -> {
-            InputSource opened = null;
-            try {
-                String name = displayName(uri, "Video.mkv");
-                opened = openInput(uri, name, job);
-                opened.video = new Matroska(opened.stream.getChannel(), job::update);
-                job.update(100);
-                InputSource result = opened;
-                closeInput(previous);
-                runOnUiThread(() -> {
-                    if (destroyed) {
-                        closeInput(result);
-                        return;
-                    }
-                    source = result;
-                    filename.setText(result.name);
-                    filename.setVisibility(View.VISIBLE);
-                    showTracks();
-                    complete(job, result.video.tracks.isEmpty()
-                            ? "This file has no audio or subtitle tracks." : "Tap a track to save it.");
-                });
-            } catch (IOException | RuntimeException e) {
-                closeInput(opened);
-                runOnUiThread(() -> complete(job, job.cancelled ? "Opening cancelled."
-                        : message(e, "Could not read this MKV.")));
-            }
-        });
-    }
-
-    private InputSource openInput(Uri uri, String name, Job job) throws IOException {
-        ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(uri, "r");
-        if (descriptor == null) throw new IOException("Android could not open the selected file.");
-        FileInputStream stream = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
-        try {
-            Os.lseek(descriptor.getFileDescriptor(), 0, OsConstants.SEEK_SET);
-            if (stream.getChannel().size() > 0) return new InputSource(name, stream, null);
-        } catch (ErrnoException | IOException ignored) {
-            // Document providers can return pipes. A local copy permits random access.
-        }
-
-        File temp = null;
-        try (FileInputStream input = stream) {
-            temp = File.createTempFile("mkv-input-", ".tmp", getCacheDir());
-            final long size = descriptor.getStatSize();
-            long copied = 0;
-            runOnUiThread(() -> {
-                if (running == job && !job.cancelled) status.setText("Preparing a local copy…");
-            });
-            try (OutputStream out = new FileOutputStream(temp)) {
-                byte[] buffer = new byte[128 * 1024];
-                int count;
-                while ((count = input.read(buffer)) != -1) {
-                    out.write(buffer, 0, count);
-                    copied += count;
-                    job.update(size > 0 ? (int) Math.min(99, 100.0 * copied / size) : -1);
-                }
-            }
-            runOnUiThread(() -> {
-                if (running == job && !job.cancelled) status.setText("Reading MKV tracks…");
-            });
-            return new InputSource(name, new FileInputStream(temp), temp);
-        } catch (IOException | RuntimeException e) {
-            if (temp != null) temp.delete();
-            throw e;
-        }
-    }
-
-    private void showTracks() {
-        trackList.removeAllViews();
-        addTracks(Matroska.AUDIO, "Audio");
-        addTracks(Matroska.SUBTITLE, "Subtitles");
-    }
-
-    private void addTracks(int type, String title) {
-        boolean showHeading = true;
-        for (Matroska.Track track : source.video.tracks) {
-            if (track.type != type) continue;
-            if (showHeading) {
-                TextView heading = text(title, 19, INK, true);
-                if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-                add(trackList, heading, 12);
-                showHeading = false;
-            }
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(15), dp(12), dp(15), dp(12));
-            row.setMinimumHeight(dp(62));
-            row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x19006754),
-                    rounded(Color.WHITE, BORDER), null));
-            String language = track.language();
-            String languageName = Locale.forLanguageTag(language).getDisplayName();
-            if (languageName.isEmpty() || "und".equals(language)) languageName = "Unknown language";
-            String label = track.name.isEmpty() ? languageName : track.name;
-            String details = "Track " + track.number + "  ·  " + track.codec;
-            if (!track.name.isEmpty()) details += "  ·  " + languageName;
-            if (track.isDefault) details += "  ·  Default";
-            if (track.forced) details += "  ·  Forced";
-            row.addView(text(label, 17, INK, true));
-            add(row, text(details, 13, MUTED, false), 3);
-            row.setContentDescription("Save " + label + ". " + details);
-            row.setFocusable(true);
-            row.setOnClickListener(view -> chooseFormat(track));
-            add(trackList, row, 8);
-        }
+    private void deliverPickerResult() {
+        if (!resumed || pickerResult == null) return;
+        Runnable action = pickerResult;
+        pickerResult = null;
+        action.run();
     }
 
     private void chooseFormat(Matroska.Track track) {
-        if (running != null || pendingTrack != null) return;
+        if (session.current != null || pendingExtension != null) return;
         if (track.type == Matroska.AUDIO) {
             pickOutput(track, "mka");
             return;
@@ -274,7 +352,7 @@ public final class MainActivity extends Activity {
         if (extension == null) {
             new AlertDialog.Builder(this)
                     .setTitle("Save subtitle track")
-                    .setMessage("This subtitle codec can be saved in a subtitle-only Matroska (.mks) file.")
+                    .setMessage("Save this subtitle track as a subtitle-only Matroska (.mks) file.")
                     .setPositiveButton("Save .mks", (dialog, which) -> pickOutput(track, "mks"))
                     .setNegativeButton("Cancel", null).show();
             return;
@@ -288,9 +366,9 @@ public final class MainActivity extends Activity {
     }
 
     private void pickOutput(Matroska.Track track, String extension) {
-        pendingTrack = track;
+        pendingTrackNumber = track.number;
         pendingExtension = extension;
-        String name = source.name.replaceFirst("(?i)\\.(mkv|mka|mks|webm)$", "")
+        String name = session.filename().replaceFirst("(?i)\\.(mkv|mka|mks|webm)$", "")
                 .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
         if (name.codePointCount(0, name.length()) > 80) {
             name = name.substring(0, name.offsetByCodePoints(0, 80));
@@ -306,66 +384,10 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, SAVE_FILE);
     }
 
-    private void extract(Uri uri, Matroska.Track track, String extension) {
-        InputSource input = source;
-        Job job = begin("Extracting track " + track.number + "…");
-        worker.execute(() -> {
-            try {
-                OutputStream raw = getContentResolver().openOutputStream(uri, "wt");
-                if (raw == null) throw new IOException("Android could not open the destination file.");
-                try (OutputStream output = new BufferedOutputStream(raw, 128 * 1024)) {
-                    input.video.export(track, extension, output, job::update);
-                }
-                String saved = displayName(uri, "track " + track.number + "." + extension);
-                runOnUiThread(() -> complete(job, "Saved " + saved));
-            } catch (IOException | RuntimeException e) {
-                boolean removed = removeCreatedDocument(uri);
-                String detail = job.cancelled ? "Extraction cancelled." : message(e, "Extraction failed.");
-                runOnUiThread(() -> complete(job, removed ? detail
-                        : detail + " The destination may contain a partial file."));
-            }
-        });
-    }
-
-    private boolean removeCreatedDocument(Uri uri) {
-        try {
-            return DocumentsContract.deleteDocument(getContentResolver(), uri);
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    private String displayName(Uri uri, String fallback) {
-        try (Cursor cursor = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME },
-                null, null, null)) {
-            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getString(0);
-        } catch (RuntimeException ignored) {
-            // A provider can omit filename metadata.
-        }
-        return fallback;
-    }
-
-    private Job begin(String text) {
-        Job job = new Job();
-        running = job;
-        status.setText(text);
-        open.setEnabled(false);
-        cancel.setEnabled(true);
-        cancel.setVisibility(View.VISIBLE);
-        progress.setIndeterminate(true);
-        progress.setVisibility(View.VISIBLE);
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        return job;
-    }
-
-    private void complete(Job job, String message) {
-        if (running != job || destroyed) return;
-        running = null;
-        status.setText(message);
-        open.setEnabled(true);
-        progress.setVisibility(View.GONE);
-        cancel.setVisibility(View.GONE);
-        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    private LinearLayout column() {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        return column;
     }
 
     private TextView text(String value, int size, int color, boolean bold) {
@@ -373,8 +395,25 @@ public final class MainActivity extends Activity {
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(color);
-        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        if (bold) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return view;
+    }
+
+    private void markHeading(TextView view) {
+        if (Build.VERSION.SDK_INT >= 28) view.setAccessibilityHeading(true);
+    }
+
+    private Button button(String label, int fill, int ink, int border) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(16);
+        button.setTextColor(ink);
+        button.setMinHeight(dp(48));
+        button.setMinimumHeight(dp(48));
+        button.setStateListAnimator(null);
+        button.setBackground(ripple(fill, border, 14));
+        return button;
     }
 
     private void add(LinearLayout parent, View view, int top) {
@@ -383,73 +422,20 @@ public final class MainActivity extends Activity {
         parent.addView(view, layout);
     }
 
-    private GradientDrawable rounded(int fill, int stroke) {
+    private RippleDrawable ripple(int fill, int stroke, int radius) {
+        return new RippleDrawable(ColorStateList.valueOf(0x24FFFFFF),
+                surface(fill, stroke, radius), null);
+    }
+
+    private GradientDrawable surface(int fill, int stroke, int radius) {
         GradientDrawable background = new GradientDrawable();
         background.setColor(fill);
-        background.setCornerRadius(dp(12));
+        background.setCornerRadius(dp(radius));
         if (stroke != 0) background.setStroke(dp(1), stroke);
         return background;
     }
 
     private int dp(int size) {
         return Math.round(size * getResources().getDisplayMetrics().density);
-    }
-
-    private static String message(Exception e, String fallback) {
-        String detail = e.getMessage();
-        return detail == null || detail.trim().isEmpty() ? fallback : detail;
-    }
-
-    @Override
-    protected void onDestroy() {
-        destroyed = true;
-        if (running != null) running.cancelled = true;
-        InputSource input = source;
-        worker.execute(() -> closeInput(input));
-        worker.shutdown();
-        super.onDestroy();
-    }
-
-    private static void closeInput(InputSource input) {
-        if (input == null) return;
-        try {
-            input.stream.close();
-        } catch (IOException ignored) {
-            // The file has already been released or its provider disconnected.
-        }
-        if (input.temp != null) input.temp.delete();
-    }
-
-    private final class Job {
-        volatile boolean cancelled;
-        private long reportedAt;
-        private int displayed = -2;
-
-        void update(int percent) throws InterruptedIOException {
-            if (cancelled) throw new InterruptedIOException("Cancelled");
-            long now = SystemClock.uptimeMillis();
-            if (now - reportedAt < 140 || displayed == percent) return;
-            reportedAt = now;
-            displayed = Math.max(displayed, percent);
-            int visible = displayed;
-            runOnUiThread(() -> {
-                if (running != this || destroyed || cancelled) return;
-                progress.setIndeterminate(visible < 0);
-                if (visible >= 0) progress.setProgress(visible);
-            });
-        }
-    }
-
-    private static final class InputSource {
-        final String name;
-        final FileInputStream stream;
-        final File temp;
-        Matroska video;
-
-        InputSource(String name, FileInputStream stream, File temp) {
-            this.name = name;
-            this.stream = stream;
-            this.temp = temp;
-        }
     }
 }

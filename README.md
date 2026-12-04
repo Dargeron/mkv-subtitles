@@ -2,6 +2,8 @@
 
 Open an MKV on Android 8.0 or later. Tap an audio or subtitle track, choose the export format when prompted, and save it with Android's file picker. The app works offline and streams from local files without loading the whole movie into memory. If a document provider supplies a sequential stream, the app stages a temporary local copy.
 
+Opening and exporting run in an Android foreground service. You can rotate the device, switch apps or turn off the screen while the operation continues. Allow notifications to see progress and cancel an active job from the notification.
+
 | Track | Output |
 | --- | --- |
 | Audio | `.mka` (original encoded audio, including surround or lossless formats) |

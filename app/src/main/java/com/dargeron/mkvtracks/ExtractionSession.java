@@ -1,0 +1,376 @@
+package com.dargeron.mkvtracks;
+
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Owns the open video and the current operation for the lifetime of the app process. */
+final class ExtractionSession {
+    private static ExtractionSession instance;
+    private static final int BUFFER_SIZE = 128 * 1024;
+
+    private final Context context;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final List<Runnable> listeners = new ArrayList<>();
+    private InputSource source;
+
+    Job current;
+    String status = "Choose an MKV to see its audio and subtitle tracks.";
+    boolean failed;
+    boolean saved;
+
+    // The activity, service, and session API all share the main thread.
+    static ExtractionSession get(Context context) {
+        if (instance == null) instance = new ExtractionSession(context.getApplicationContext());
+        return instance;
+    }
+
+    private ExtractionSession(Context context) {
+        this.context = context;
+    }
+
+    void observe(Runnable listener) {
+        listeners.add(listener);
+        listener.run();
+    }
+
+    void removeObserver(Runnable listener) {
+        listeners.remove(listener);
+    }
+
+    private void updateObservers() {
+        for (Runnable listener : new ArrayList<>(listeners)) listener.run();
+    }
+
+    String filename() {
+        return source == null ? null : source.name;
+    }
+
+    List<Matroska.Track> tracks() {
+        return source == null ? Collections.emptyList() : source.video.tracks;
+    }
+
+    void open(Uri uri) {
+        begin(new Job(uri, null, null, "Reading MKV tracks…"));
+    }
+
+    void extract(Uri uri, long trackNumber, String extension) {
+        for (Matroska.Track track : tracks()) {
+            if (track.number == trackNumber && extension != null) {
+                begin(new Job(uri, track, extension, "Extracting track " + trackNumber + "…"));
+                return;
+            }
+        }
+        rejectOutput(uri, "Open the video again to resume.");
+    }
+
+    private void begin(Job job) {
+        if (current != null) {
+            if (job.isExport()) rejectOutput(job.uri, "An operation is already in progress.");
+            return;
+        }
+        current = job;
+        status = job.initialStatus;
+        failed = false;
+        saved = false;
+        try {
+            context.startForegroundService(new Intent(context, ExtractionService.class));
+        } catch (RuntimeException error) {
+            failToStart(job);
+            return;
+        }
+        updateObservers();
+    }
+
+    void failToStart(Job job) {
+        if (job.isExport()) {
+            worker.execute(() -> {
+                boolean removed = removeCreatedDocument(job.uri);
+                main.post(() -> complete(job, "Android could not start the background operation."
+                        + partialWarning(removed), true, false));
+            });
+        } else {
+            complete(job, "Android could not start the background operation.", true, false);
+        }
+    }
+
+    private void rejectOutput(Uri uri, String message) {
+        worker.execute(() -> {
+            boolean removed = removeCreatedDocument(uri);
+            main.post(() -> {
+                if (current != null) return;
+                status = message + partialWarning(removed);
+                failed = true;
+                saved = false;
+                updateObservers();
+            });
+        });
+    }
+
+    void cancel() {
+        Job job = current;
+        if (job == null || !job.cancel()) return;
+        status = "Cancelling…";
+        updateObservers();
+    }
+
+    void run(Job job, Runnable finished) {
+        InputSource input = source;
+        worker.execute(() -> {
+            Result result = job.isExport() ? export(job, input) : load(job, input);
+            main.post(() -> {
+                if (result.source != null) source = result.source;
+                complete(job, result.message, result.error, result.saved);
+                finished.run();
+            });
+        });
+    }
+
+    private Result load(Job job, InputSource previous) {
+        InputSource opened = null;
+        try {
+            job.checkCancelled();
+            clearAbandonedCopies(previous);
+            String name = displayName(job.uri, "Video.mkv");
+            opened = openInput(job, name);
+            opened.video = new Matroska(opened.stream.getChannel(), job::update);
+            job.commit();
+            closeInput(previous);
+            String message = opened.video.tracks.isEmpty()
+                    ? "This file has no audio or subtitle tracks." : "Tap a track to save it.";
+            return new Result(opened, message, false, false);
+        } catch (IOException | RuntimeException error) {
+            closeInput(opened);
+            return new Result(null, job.cancelled ? "Opening cancelled."
+                    : message(error, "Could not read this MKV."), !job.cancelled, false);
+        }
+    }
+
+    private InputSource openInput(Job job, String name) throws IOException {
+        ParcelFileDescriptor descriptor = context.getContentResolver().openFileDescriptor(job.uri, "r");
+        if (descriptor == null) throw new IOException("Android could not open the selected file.");
+        FileInputStream stream = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
+        try {
+            Os.lseek(descriptor.getFileDescriptor(), 0, OsConstants.SEEK_SET);
+            if (stream.getChannel().size() > 0) return new InputSource(name, stream, null);
+        } catch (ErrnoException | IOException ignored) {
+            // Document providers can return pipes. A local copy permits random access.
+        }
+
+        File temp = null;
+        try (FileInputStream input = stream) {
+            temp = File.createTempFile("mkv-input-", ".tmp", context.getCacheDir());
+            long size = descriptor.getStatSize();
+            long copied = 0;
+            job.setStage("Preparing a local copy…");
+            try (OutputStream out = new FileOutputStream(temp)) {
+                byte[] buffer = new byte[BUFFER_SIZE];
+                while (true) {
+                    job.checkCancelled();
+                    int count = input.read(buffer);
+                    if (count == -1) break;
+                    out.write(buffer, 0, count);
+                    copied += count;
+                    job.update(size > 0 ? (int) Math.min(99, 100.0 * copied / size) : -1);
+                }
+            }
+            job.setStage("Reading MKV tracks…");
+            return new InputSource(name, new FileInputStream(temp), temp);
+        } catch (IOException | RuntimeException error) {
+            if (temp != null) temp.delete();
+            throw error;
+        }
+    }
+
+    private Result export(Job job, InputSource input) {
+        try {
+            job.checkCancelled();
+            OutputStream raw = context.getContentResolver().openOutputStream(job.uri, "wt");
+            if (raw == null) throw new IOException("Android could not open the destination file.");
+            try (OutputStream output = new BufferedOutputStream(raw, BUFFER_SIZE)) {
+                input.video.export(job.track, job.extension, output, job::update);
+            }
+            job.commit();
+            String name = displayName(job.uri, "track " + job.track.number + "." + job.extension);
+            return new Result(null, "Saved " + name, false, true);
+        } catch (IOException | RuntimeException error) {
+            boolean removed = removeCreatedDocument(job.uri);
+            String detail = job.cancelled ? "Extraction cancelled." : message(error, "Extraction failed.");
+            return new Result(null, detail + partialWarning(removed),
+                    !job.cancelled || !removed, false);
+        }
+    }
+
+    private void complete(Job job, String message, boolean error, boolean exported) {
+        if (current != job) return;
+        current = null;
+        status = message;
+        failed = error;
+        saved = exported;
+        updateObservers();
+    }
+
+    private boolean removeCreatedDocument(Uri uri) {
+        try {
+            return DocumentsContract.deleteDocument(context.getContentResolver(), uri);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static String partialWarning(boolean removed) {
+        return removed ? "" : " The destination may contain a partial file.";
+    }
+
+    private String displayName(Uri uri, String fallback) {
+        try (Cursor cursor = context.getContentResolver().query(uri,
+                new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getString(0);
+        } catch (RuntimeException ignored) {
+            // A provider can omit filename metadata.
+        }
+        return fallback;
+    }
+
+    private void clearAbandonedCopies(InputSource previous) {
+        File[] copies = context.getCacheDir().listFiles((dir, name) ->
+                name.startsWith("mkv-input-") && name.endsWith(".tmp"));
+        if (copies == null) return;
+        for (File copy : copies) {
+            if (previous == null || !copy.equals(previous.temp)) copy.delete();
+        }
+    }
+
+    private static void closeInput(InputSource input) {
+        if (input == null) return;
+        try {
+            input.stream.close();
+        } catch (IOException ignored) {
+            // The file has already been released or its provider disconnected.
+        }
+        if (input.temp != null) input.temp.delete();
+    }
+
+    private static String message(Exception error, String fallback) {
+        String detail = error.getMessage();
+        return detail == null || detail.trim().isEmpty() ? fallback : detail;
+    }
+
+    final class Job {
+        final Uri uri;
+        final Matroska.Track track;
+        final String extension;
+        int progress = -1;
+        private final String initialStatus;
+        private volatile boolean cancelled;
+        private boolean committed;
+        private long reportedAt;
+        private int reportedPercent = -2;
+
+        Job(Uri uri, Matroska.Track track, String extension, String initialStatus) {
+            this.uri = uri;
+            this.track = track;
+            this.extension = extension;
+            this.initialStatus = initialStatus;
+        }
+
+        boolean isExport() {
+            return track != null;
+        }
+
+        boolean isCancelled() {
+            return cancelled;
+        }
+
+        synchronized boolean cancel() {
+            if (committed || cancelled) return false;
+            cancelled = true;
+            return true;
+        }
+
+        void checkCancelled() throws InterruptedIOException {
+            if (cancelled) throw new InterruptedIOException("Cancelled");
+        }
+
+        synchronized void commit() throws InterruptedIOException {
+            checkCancelled();
+            committed = true;
+        }
+
+        void setStage(String value) {
+            reportedAt = 0;
+            reportedPercent = -2;
+            main.post(() -> {
+                if (current != this || cancelled) return;
+                status = value;
+                progress = -1;
+                updateObservers();
+            });
+        }
+
+        void update(int percent) throws InterruptedIOException {
+            checkCancelled();
+            long now = SystemClock.uptimeMillis();
+            int clamped = Math.min(99, percent);
+            if (now - reportedAt < 200 || reportedPercent >= clamped) return;
+            reportedAt = now;
+            reportedPercent = clamped;
+            main.post(() -> {
+                if (current != this || cancelled) return;
+                progress = clamped;
+                updateObservers();
+            });
+        }
+    }
+
+    private static final class Result {
+        final InputSource source;
+        final String message;
+        final boolean error;
+        final boolean saved;
+
+        Result(InputSource source, String message, boolean error, boolean saved) {
+            this.source = source;
+            this.message = message;
+            this.error = error;
+            this.saved = saved;
+        }
+    }
+
+    private static final class InputSource {
+        final String name;
+        final FileInputStream stream;
+        final File temp;
+        Matroska video;
+
+        InputSource(String name, FileInputStream stream, File temp) {
+            this.name = name;
+            this.stream = stream;
+            this.temp = temp;
+        }
+    }
+}
