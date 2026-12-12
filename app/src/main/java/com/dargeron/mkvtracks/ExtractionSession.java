@@ -37,6 +37,7 @@ final class ExtractionSession {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final List<Runnable> listeners = new ArrayList<>();
     private InputSource source;
+    private PreparedSubtitle retrySubtitle;
 
     Job current;
     String status = "Choose an MKV to see its audio and subtitle tracks.";
@@ -86,6 +87,19 @@ final class ExtractionSession {
             }
         }
         rejectOutput(uri, "Open the video again to resume.");
+    }
+
+    String retrySubtitleName() {
+        return retrySubtitle == null ? null : retrySubtitle.name;
+    }
+
+    void saveSubtitleAgain(Uri uri) {
+        PreparedSubtitle prepared = retrySubtitle;
+        if (prepared == null) {
+            rejectOutput(uri, "Extract the subtitle again to save it.");
+            return;
+        }
+        begin(new Job(uri, prepared.track, prepared.extension, "Saving subtitle…", prepared));
     }
 
     private void begin(Job job) {
@@ -140,10 +154,19 @@ final class ExtractionSession {
 
     void run(Job job, Runnable finished) {
         InputSource input = source;
+        PreparedSubtitle previousSubtitle = retrySubtitle;
+        retrySubtitle = null;
         worker.execute(() -> {
-            Result result = job.isExport() ? export(job, input) : load(job, input);
+            if (previousSubtitle != null && previousSubtitle != job.preparedSubtitle) {
+                previousSubtitle.file.delete();
+            }
+            Result result;
+            if (!job.isExport()) result = load(job, input);
+            else if (job.track.type == Matroska.SUBTITLE) result = exportSubtitle(job, input);
+            else result = exportAudio(job, input);
             main.post(() -> {
                 if (result.source != null) source = result.source;
+                retrySubtitle = result.retrySubtitle;
                 complete(job, result.message, result.error, result.saved);
                 finished.run();
             });
@@ -154,7 +177,8 @@ final class ExtractionSession {
         InputSource opened = null;
         try {
             job.checkCancelled();
-            clearAbandonedCopies(previous);
+            clearAbandonedFiles("mkv-input-", previous == null ? null : previous.temp);
+            clearAbandonedFiles("mkv-subtitle-", null);
             String name = displayName(job.uri, "Video.mkv");
             opened = openInput(job, name);
             opened.video = new Matroska(opened.stream.getChannel(), job::update);
@@ -206,7 +230,66 @@ final class ExtractionSession {
         }
     }
 
-    private Result export(Job job, InputSource input) {
+    private Result exportSubtitle(Job job, InputSource input) {
+        PreparedSubtitle prepared = job.preparedSubtitle;
+        File temp = prepared == null ? null : prepared.file;
+        boolean keepForRetry = false;
+        try {
+            job.checkCancelled();
+            if (prepared == null) {
+                clearAbandonedFiles("mkv-subtitle-", null);
+                String name = displayName(job.uri, outputName(job));
+                temp = File.createTempFile("mkv-subtitle-", ".tmp", context.getCacheDir());
+                try (OutputStream output = new BufferedOutputStream(new FileOutputStream(temp))) {
+                    input.video.export(job.track, job.extension, output, job::update);
+                }
+                prepared = new PreparedSubtitle(temp, name, job.track, job.extension);
+            }
+
+            job.setStage("Saving subtitle…");
+            saveSubtitle(job, prepared.file);
+            job.commit();
+            return new Result(null, "Saved " + displayName(job.uri, prepared.name), false, true);
+        } catch (IOException | RuntimeException error) {
+            boolean removed = removeCreatedDocument(job.uri);
+            keepForRetry = !job.isCancelled() && prepared != null && prepared.file.isFile();
+            String detail = "Extraction cancelled.";
+            if (!job.isCancelled()) {
+                String stage = prepared == null ? "Could not extract the subtitle."
+                        : "Could not save the subtitle to this folder.";
+                detail = stage + " " + message(error, "I/O error.");
+                if (keepForRetry) detail += " Choose another folder to save it.";
+            }
+            return new Result(null, detail + partialWarning(removed),
+                    !job.isCancelled() || !removed, false, keepForRetry ? prepared : null);
+        } finally {
+            if (temp != null && !keepForRetry) temp.delete();
+        }
+    }
+
+    private void saveSubtitle(Job job, File file) throws IOException {
+        job.checkCancelled();
+        try (FileInputStream input = new FileInputStream(file)) {
+            long length = input.getChannel().size();
+            // The picker created a new document. Write mode also works with pipe-backed providers.
+            OutputStream raw = context.getContentResolver().openOutputStream(job.uri, "w");
+            if (raw == null) throw new IOException("Android could not open the destination file.");
+            try (OutputStream output = new BufferedOutputStream(raw, BUFFER_SIZE)) {
+                byte[] buffer = new byte[BUFFER_SIZE];
+                long copied = 0;
+                while (true) {
+                    job.checkCancelled();
+                    int count = input.read(buffer);
+                    if (count < 0) break;
+                    output.write(buffer, 0, count);
+                    copied += count;
+                    job.update(length > 0 ? (int) (100.0 * copied / length) : -1);
+                }
+            }
+        }
+    }
+
+    private Result exportAudio(Job job, InputSource input) {
         try {
             job.checkCancelled();
             OutputStream raw = context.getContentResolver().openOutputStream(job.uri, "wt");
@@ -215,7 +298,7 @@ final class ExtractionSession {
                 input.video.export(job.track, job.extension, output, job::update);
             }
             job.commit();
-            String name = displayName(job.uri, "track " + job.track.number + "." + job.extension);
+            String name = displayName(job.uri, outputName(job));
             return new Result(null, "Saved " + name, false, true);
         } catch (IOException | RuntimeException error) {
             boolean removed = removeCreatedDocument(job.uri);
@@ -223,6 +306,10 @@ final class ExtractionSession {
             return new Result(null, detail + partialWarning(removed),
                     !job.cancelled || !removed, false);
         }
+    }
+
+    private static String outputName(Job job) {
+        return "track " + job.track.number + "." + job.extension;
     }
 
     private void complete(Job job, String message, boolean error, boolean exported) {
@@ -256,12 +343,12 @@ final class ExtractionSession {
         return fallback;
     }
 
-    private void clearAbandonedCopies(InputSource previous) {
+    private void clearAbandonedFiles(String prefix, File keep) {
         File[] copies = context.getCacheDir().listFiles((dir, name) ->
-                name.startsWith("mkv-input-") && name.endsWith(".tmp"));
+                name.startsWith(prefix) && name.endsWith(".tmp"));
         if (copies == null) return;
         for (File copy : copies) {
-            if (previous == null || !copy.equals(previous.temp)) copy.delete();
+            if (!copy.equals(keep)) copy.delete();
         }
     }
 
@@ -284,6 +371,7 @@ final class ExtractionSession {
         final Uri uri;
         final Matroska.Track track;
         final String extension;
+        final PreparedSubtitle preparedSubtitle;
         int progress = -1;
         private final String initialStatus;
         private volatile boolean cancelled;
@@ -292,10 +380,16 @@ final class ExtractionSession {
         private int reportedPercent = -2;
 
         Job(Uri uri, Matroska.Track track, String extension, String initialStatus) {
+            this(uri, track, extension, initialStatus, null);
+        }
+
+        Job(Uri uri, Matroska.Track track, String extension, String initialStatus,
+            PreparedSubtitle preparedSubtitle) {
             this.uri = uri;
             this.track = track;
             this.extension = extension;
             this.initialStatus = initialStatus;
+            this.preparedSubtitle = preparedSubtitle;
         }
 
         boolean isExport() {
@@ -352,12 +446,33 @@ final class ExtractionSession {
         final String message;
         final boolean error;
         final boolean saved;
+        final PreparedSubtitle retrySubtitle;
 
         Result(InputSource source, String message, boolean error, boolean saved) {
+            this(source, message, error, saved, null);
+        }
+
+        Result(InputSource source, String message, boolean error, boolean saved,
+               PreparedSubtitle retrySubtitle) {
             this.source = source;
             this.message = message;
             this.error = error;
             this.saved = saved;
+            this.retrySubtitle = retrySubtitle;
+        }
+    }
+
+    private static final class PreparedSubtitle {
+        final File file;
+        final String name;
+        final Matroska.Track track;
+        final String extension;
+
+        PreparedSubtitle(File file, String name, Matroska.Track track, String extension) {
+            this.file = file;
+            this.name = name;
+            this.track = track;
+            this.extension = extension;
         }
     }
 

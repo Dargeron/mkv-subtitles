@@ -16,9 +16,16 @@ import java.util.zip.InflaterInputStream;
 final class SubtitleWriter {
     private static final Pattern VTT_TIMESTAMP = Pattern.compile(
             "<(?:(\\d+):)?(\\d{2}):(\\d{2})\\.(\\d{3})>");
+    private static final Pattern ASS_OVERRIDE = Pattern.compile("\\{([^{}]*)\\}");
+    private static final Pattern ASS_DRAWING = Pattern.compile("\\\\p(\\d+)");
+    private static final Pattern VTT_RUBY_TEXT = Pattern.compile("<rt(?=[.\\s>])[^>]*>.*?</rt>", Pattern.DOTALL);
+    private static final Pattern VTT_TAG = Pattern.compile("</?(?:[biu]|c|ruby|rt|v|lang)(?=[.\\s>])[^>]*>");
+    private static final Pattern VTT_ENTITY = Pattern.compile("&(amp|lt|gt|lrm|rlm|nbsp);");
+    private static final Pattern BLANK_LINES = Pattern.compile("\\n[\\t ]*(?:\\n[\\t ]*)+");
     private static final long DEFAULT_CUE_MS = 2000;
     private final Matroska.Track track;
     private final String extension;
+    private final String nativeExtension;
     private final OutputStream output;
     private final List<AssDialogue> dialogues = new ArrayList<>();
     private Cue pending;
@@ -28,6 +35,7 @@ final class SubtitleWriter {
             throws IOException {
         this.track = track;
         this.extension = extension;
+        this.nativeExtension = track.nativeExtension();
         this.output = output;
         if (isAss()) {
             String script = lines(decode(privateData, 2)).trim();
@@ -66,8 +74,15 @@ final class SubtitleWriter {
 
     void finish() throws IOException {
         if (pending != null) writeCue(pending, pending.start + DEFAULT_CUE_MS);
+        if ("srt".equals(extension) && !"srt".equals(nativeExtension) && index == 0) {
+            throw new IOException("This subtitle track contains no text that can be saved as .srt.");
+        }
         dialogues.sort(Comparator.comparingLong(dialogue -> dialogue.readOrder));
         for (AssDialogue dialogue : dialogues) write(dialogue.text);
+    }
+
+    boolean usesWebVttAdditions() {
+        return "vtt".equals(extension) && "S_TEXT/WEBVTT".equals(track.codec);
     }
 
     private boolean isAss() {
@@ -127,9 +142,60 @@ final class SubtitleWriter {
         } else if ("vtt".equals(extension)) {
             writeWebVtt(cue, end);
         } else {
+            String body = cue.text;
+            if (!"srt".equals(nativeExtension)) {
+                body = "vtt".equals(nativeExtension) ? webVttText(body) : assText(body);
+                body = BLANK_LINES.matcher(body.trim()).replaceAll("\n");
+                if (body.isEmpty()) return;
+            }
             write(++index + "\n" + time(cue.start, ',') + " --> " + time(end, ',')
-                    + "\n" + cue.text + "\n\n");
+                    + "\n" + body + "\n\n");
         }
+    }
+
+    private static String assText(String text) throws IOException {
+        String[] fields = text.split(",", 9);
+        if (fields.length != 9) throw new IOException("An ASS or SSA dialogue packet is incomplete.");
+        String dialogue = fields[8];
+        StringBuilder body = new StringBuilder(dialogue.length());
+        Matcher overrides = ASS_OVERRIDE.matcher(dialogue);
+        int start = 0;
+        boolean drawing = false;
+        while (overrides.find()) {
+            if (!drawing) body.append(dialogue, start, overrides.start());
+            Matcher mode = ASS_DRAWING.matcher(overrides.group(1));
+            while (mode.find()) drawing = !mode.group(1).matches("0+");
+            start = overrides.end();
+        }
+        if (!drawing) body.append(dialogue, start, dialogue.length());
+        return body.toString().replace("\\N", "\n").replace("\\n", " ").replace("\\h", "\u00a0");
+    }
+
+    private String webVttText(String body) {
+        body = webVttPayload(body);
+        body = VTT_RUBY_TEXT.matcher(body).replaceAll("");
+        body = VTT_TAG.matcher(body).replaceAll("");
+        body = VTT_TIMESTAMP.matcher(body).replaceAll("");
+        Matcher entities = VTT_ENTITY.matcher(body);
+        StringBuffer decoded = new StringBuffer();
+        while (entities.find()) {
+            String character = switch (entities.group(1)) {
+                case "amp" -> "&";
+                case "lt" -> "<";
+                case "gt" -> ">";
+                case "lrm" -> "\u200e";
+                case "rlm" -> "\u200f";
+                default -> "\u00a0";
+            };
+            entities.appendReplacement(decoded, character);
+        }
+        return entities.appendTail(decoded).toString();
+    }
+
+    private String webVttPayload(String body) {
+        if ("S_TEXT/WEBVTT".equals(track.codec)) return body;
+        String[] lines = body.split("\n", 3);
+        return lines.length == 3 ? lines[2] : body;
     }
 
     private void writeWebVtt(Cue cue, long end) throws IOException {

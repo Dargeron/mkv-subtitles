@@ -29,6 +29,7 @@ public final class MainActivity extends Activity {
     private static final int OPEN_FILE = 41;
     private static final int SAVE_FILE = 42;
     private static final int NOTIFICATIONS = 43;
+    private static final int SAVE_SUBTITLE_AGAIN = 44;
     private static final int BACKGROUND = 0xFF0B1120;
     private static final int PANEL = 0xFF141E32;
     private static final int BORDER = 0xFF293950;
@@ -51,6 +52,7 @@ public final class MainActivity extends Activity {
     private ProgressBar progress;
     private Button open;
     private Button cancel;
+    private Button retrySubtitle;
     private List<Matroska.Track> shownTracks;
     private long pendingTrackNumber = -1;
     private String pendingExtension;
@@ -191,6 +193,15 @@ public final class MainActivity extends Activity {
         cancel.setOnClickListener(view -> session.cancel());
         add(jobPanel, cancel, 10);
 
+        retrySubtitle = button("Save subtitle to another folder", MINT, 0xFF082321, 0);
+        retrySubtitle.setOnClickListener(view -> {
+            String name = session.retrySubtitleName();
+            if (session.current == null && name != null) {
+                launchSavePicker(name, "application/octet-stream", SAVE_SUBTITLE_AGAIN);
+            }
+        });
+        add(jobPanel, retrySubtitle, 10);
+
         trackList = column();
         add(content, trackList, 0);
         setContentView(scroll);
@@ -213,6 +224,7 @@ public final class MainActivity extends Activity {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         backgroundHint.setVisibility(busy ? View.VISIBLE : View.GONE);
         cancel.setVisibility(busy ? View.VISIBLE : View.GONE);
+        retrySubtitle.setVisibility(!busy && session.retrySubtitleName() != null ? View.VISIBLE : View.GONE);
         cancel.setEnabled(busy && !job.isCancelled());
         cancel.setAlpha(cancel.isEnabled() ? 1f : 0.55f);
         int value = busy ? job.progress : -1;
@@ -323,6 +335,8 @@ public final class MainActivity extends Activity {
         Uri uri = data == null ? null : data.getData();
         if (request == OPEN_FILE && result == RESULT_OK && uri != null) {
             pickerResult = () -> session.open(uri);
+        } else if (request == SAVE_SUBTITLE_AGAIN && result == RESULT_OK && uri != null) {
+            pickerResult = () -> session.saveSubtitleAgain(uri);
         } else if (request == SAVE_FILE) {
             long trackNumber = pendingTrackNumber;
             String extension = pendingExtension;
@@ -357,11 +371,19 @@ public final class MainActivity extends Activity {
                     .setNegativeButton("Cancel", null).show();
             return;
         }
-        String standalone = "sup".equals(extension) ? "Blu-ray image subtitles (.sup)"
-                : "Timed text (." + extension + ")";
+        String[] formats = track.supportsSrt() && !"srt".equals(extension)
+                ? new String[] {"srt", extension, "mks"} : new String[] {extension, "mks"};
+        String[] labels = new String[formats.length];
+        for (int i = 0; i < formats.length; i++) {
+            labels[i] = switch (formats[i]) {
+                case "srt" -> "SubRip (.srt)";
+                case "sup" -> "Blu-ray image subtitles (.sup)";
+                case "mks" -> "Subtitle-only Matroska (.mks)";
+                default -> "Original timed text (." + formats[i] + ")";
+            };
+        }
         new AlertDialog.Builder(this).setTitle("Save subtitle track")
-                .setItems(new String[] { standalone, "Subtitle-only Matroska (.mks)" },
-                        (dialog, which) -> pickOutput(track, which == 0 ? extension : "mks"))
+                .setItems(labels, (dialog, which) -> pickOutput(track, formats[which]))
                 .setNegativeButton("Cancel", null).show();
     }
 
@@ -377,11 +399,16 @@ public final class MainActivity extends Activity {
         if (language.length() > 20) language = language.substring(0, 20);
         String suggested = name + ".track-" + track.number
                 + (language.isEmpty() ? "" : "-" + language) + "." + extension;
+        String mimeType = "mka".equals(extension) ? "audio/x-matroska" : "application/octet-stream";
+        launchSavePicker(suggested, mimeType, SAVE_FILE);
+    }
+
+    private void launchSavePicker(String name, String mimeType, int requestCode) {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("mka".equals(extension) ? "audio/x-matroska" : "application/octet-stream");
-        intent.putExtra(Intent.EXTRA_TITLE, suggested);
-        startActivityForResult(intent, SAVE_FILE);
+        intent.setType(mimeType);
+        intent.putExtra(Intent.EXTRA_TITLE, name);
+        startActivityForResult(intent, requestCode);
     }
 
     private LinearLayout column() {

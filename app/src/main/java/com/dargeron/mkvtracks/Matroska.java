@@ -59,6 +59,12 @@ final class Matroska {
                 default: return null;
             }
         }
+
+        boolean supportsSrt() {
+            String extension = nativeExtension();
+            return "srt".equals(extension) || "ass".equals(extension)
+                    || "ssa".equals(extension) || "vtt".equals(extension);
+        }
     }
 
     static final class Encoding {
@@ -243,11 +249,14 @@ final class Matroska {
 
     void export(Track track, String extension, OutputStream output, Progress progress) throws IOException {
         boolean container = "mks".equals(extension) || "mka".equals(extension);
+        String nativeExtension = track.nativeExtension();
+        boolean convertToSrt = "srt".equals(extension) && track.supportsSrt();
         SubtitleWriter subtitles = null;
         if (container) {
             writeContainerHeaders(track, output, progress);
-        } else if (extension.equals(track.nativeExtension())) {
-            byte[] privateData = track.codecPrivate == null ? new byte[0] : bytes(track.codecPrivate);
+        } else if (extension.equals(nativeExtension) || convertToSrt) {
+            byte[] privateData = "srt".equals(extension) || track.codecPrivate == null
+                    ? new byte[0] : bytes(track.codecPrivate);
             subtitles = new SubtitleWriter(track, extension, privateData, output);
         } else {
             throw new IOException("This export format is unavailable for this track.");
@@ -365,7 +374,7 @@ final class Matroska {
                 Element child = knownElement(parent.end);
                 if (child.id == BLOCK) element = child;
                 if (child.id == BLOCK_DURATION) durationTicks = number(child);
-                if (child.id == BLOCK_ADDITIONS && "S_TEXT/WEBVTT".equals(track.codec)) {
+                if (child.id == BLOCK_ADDITIONS && writer.usesWebVttAdditions()) {
                     additions = webvttAdditions(child);
                 }
                 position = child.end;
@@ -531,6 +540,7 @@ final class Matroska {
 
     private void ensureBuffered() throws IOException {
         if (position >= bufferStart && position - bufferStart < buffer.limit() && bufferStart >= 0) return;
+        bufferStart = -1;
         buffer.clear();
         int count = channel.read(buffer, position);
         if (count <= 0) throw new EOFException("The MKV ended before all its data could be read.");
