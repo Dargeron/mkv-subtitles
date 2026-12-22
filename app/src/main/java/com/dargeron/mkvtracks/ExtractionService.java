@@ -83,7 +83,7 @@ public final class ExtractionService extends Service {
 
     private Notification runningNotification(ExtractionSession.Job job) {
         Notification.Builder notification = baseNotification()
-                .setContentTitle(job.isExport() ? "Extracting MKV track" : "Opening MKV")
+                .setContentTitle(job.isExport() ? "Extracting track" : "Opening video")
                 .setContentText(session.status)
                 .setOngoing(true)
                 .setProgress(100, Math.max(0, job.progress), job.progress < 0);
@@ -112,7 +112,7 @@ public final class ExtractionService extends Service {
         if (active != job) return;
         try {
             if (session.saved || session.failed) {
-                String title = session.saved ? "MKV track saved" : "MKV operation failed";
+                String title = session.saved ? "Track saved" : "Track operation failed";
                 notifications.notify(RESULT_NOTIFICATION, baseNotification()
                         .setContentTitle(title)
                         .setContentText(session.status)

@@ -12,8 +12,6 @@ import java.util.Comparator;
 import java.util.List;
 
 final class Matroska {
-    static final int AUDIO = 2;
-    static final int SUBTITLE = 17;
     static final long EBML = 0x1A45DFA3L, SEGMENT = 0x18538067L;
     static final long INFO = 0x1549A966L, TRACKS = 0x1654AE6BL, CLUSTER = 0x1F43B675L;
     static final long ATTACHMENTS = 0x1941A469L, SEEK_HEAD = 0x114D9B74L;
@@ -27,21 +25,21 @@ final class Matroska {
         void update(int percent) throws InterruptedIOException;
     }
 
-    static final class Track {
-        long number, type, defaultDuration, codecDelay;
+    static final class Track extends MediaTrack {
+        long defaultDuration, codecDelay;
         double timeScale = 1;
-        String codec = "", name = "", language = "eng", languageTag = "";
-        boolean forced;
-        boolean isDefault = true;
         boolean encrypted;
         Element entry, codecPrivate;
         final List<Encoding> encodings = new ArrayList<>();
 
-        String language() {
-            return languageTag.isEmpty() ? language : languageTag;
+        Track() {
+            language = "eng";
+            isDefault = true;
         }
 
+        @Override
         String nativeExtension() {
+            if (type == AUDIO) return "mka";
             if (type != SUBTITLE || encrypted) return null;
             for (Encoding encoding : encodings) {
                 if (encoding.algorithm != 0 && encoding.algorithm != 3) return null;
@@ -60,6 +58,7 @@ final class Matroska {
             }
         }
 
+        @Override
         boolean supportsSrt() {
             String extension = nativeExtension();
             return "srt".equals(extension) || "ass".equals(extension)
@@ -203,8 +202,8 @@ final class Matroska {
             }
             position = child.end;
         }
-        if (track.number > 0 && (track.type == AUDIO || track.type == SUBTITLE)) {
-            if (track.type == SUBTITLE && contentEncodings != null) readEncodings(track, contentEncodings);
+        if (track.number > 0 && (track.type == MediaTrack.AUDIO || track.type == MediaTrack.SUBTITLE)) {
+            if (track.type == MediaTrack.SUBTITLE && contentEncodings != null) readEncodings(track, contentEncodings);
             tracks.add(track);
         }
     }
@@ -269,7 +268,7 @@ final class Matroska {
             Element top = segmentChild();
             if (top.id == CLUSTER) {
                 found |= exportCluster(top, track, output, subtitles, progress);
-            } else if (container && track.type == SUBTITLE && top.id == ATTACHMENTS) {
+            } else if (container && track.type == MediaTrack.SUBTITLE && top.id == ATTACHMENTS) {
                 copy(top.start, top.end, output, progress);
             }
             position = top.end;

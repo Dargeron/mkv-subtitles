@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
     private Button open;
     private Button cancel;
     private Button retrySubtitle;
-    private List<Matroska.Track> shownTracks;
+    private List<? extends MediaTrack> shownTracks;
     private long pendingTrackNumber = -1;
     private String pendingExtension;
     private Runnable pickerResult;
@@ -150,7 +150,7 @@ public final class MainActivity extends Activity {
         hero.addView(title, titleLayout);
         add(content, hero, 0);
 
-        open = button("Open MKV", MINT, 0xFF082321, 0);
+        open = button("Open video", MINT, 0xFF082321, 0);
         open.setOnClickListener(view -> pickInput());
         add(content, open, 14);
 
@@ -211,7 +211,7 @@ public final class MainActivity extends Activity {
         String name = session.filename();
         filename.setText(name);
         filename.setVisibility(name == null ? View.GONE : View.VISIBLE);
-        open.setText(name == null ? "Open MKV" : "Open another MKV");
+        open.setText(name == null ? "Open video" : "Open another video");
 
         ExtractionSession.Job job = session.current;
         boolean busy = job != null;
@@ -235,12 +235,12 @@ public final class MainActivity extends Activity {
             if (value >= 0) progress.setProgress(value, true);
         }
 
-        List<Matroska.Track> tracks = session.tracks();
+        List<? extends MediaTrack> tracks = session.tracks();
         if (tracks != shownTracks) {
             shownTracks = tracks;
             trackList.removeAllViews();
-            addTracks(Matroska.AUDIO, "Audio", MINT, R.drawable.ic_audio);
-            addTracks(Matroska.SUBTITLE, "Subtitles", AMBER, R.drawable.ic_captions);
+            addTracks(MediaTrack.AUDIO, "Audio", MINT, R.drawable.ic_audio);
+            addTracks(MediaTrack.SUBTITLE, "Subtitles", AMBER, R.drawable.ic_captions);
         }
         for (int i = 0; i < trackList.getChildCount(); i++) {
             View row = trackList.getChildAt(i);
@@ -253,7 +253,7 @@ public final class MainActivity extends Activity {
 
     private void addTracks(int type, String title, int accent, int icon) {
         boolean showHeading = true;
-        for (Matroska.Track track : shownTracks) {
+        for (MediaTrack track : shownTracks) {
             if (track.type != type) continue;
             if (showHeading) {
                 TextView heading = text(title, 20, accent, true);
@@ -271,7 +271,7 @@ public final class MainActivity extends Activity {
             ImageView glyph = new ImageView(this);
             glyph.setImageResource(icon);
             glyph.setImageTintList(ColorStateList.valueOf(accent));
-            glyph.setBackground(surface(type == Matroska.AUDIO ? 0xFF1B3B40 : 0xFF433529, 0, 11));
+            glyph.setBackground(surface(type == MediaTrack.AUDIO ? 0xFF1B3B40 : 0xFF433529, 0, 11));
             glyph.setPadding(dp(8), dp(8), dp(8), dp(8));
             row.addView(glyph, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
@@ -356,10 +356,10 @@ public final class MainActivity extends Activity {
         action.run();
     }
 
-    private void chooseFormat(Matroska.Track track) {
+    private void chooseFormat(MediaTrack track) {
         if (session.current != null || pendingExtension != null) return;
-        if (track.type == Matroska.AUDIO) {
-            pickOutput(track, "mka");
+        if (track.type == MediaTrack.AUDIO) {
+            pickOutput(track, track.nativeExtension());
             return;
         }
         String extension = track.nativeExtension();
@@ -387,10 +387,10 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Cancel", null).show();
     }
 
-    private void pickOutput(Matroska.Track track, String extension) {
+    private void pickOutput(MediaTrack track, String extension) {
         pendingTrackNumber = track.number;
         pendingExtension = extension;
-        String name = session.filename().replaceFirst("(?i)\\.(mkv|mka|mks|webm)$", "")
+        String name = session.filename().replaceFirst("(?i)\\.(mkv|mka|mks|webm|mp4|m4a|m4v)$", "")
                 .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
         if (name.codePointCount(0, name.length()) > 80) {
             name = name.substring(0, name.offsetByCodePoints(0, 80));
@@ -399,7 +399,11 @@ public final class MainActivity extends Activity {
         if (language.length() > 20) language = language.substring(0, 20);
         String suggested = name + ".track-" + track.number
                 + (language.isEmpty() ? "" : "-" + language) + "." + extension;
-        String mimeType = "mka".equals(extension) ? "audio/x-matroska" : "application/octet-stream";
+        String mimeType = switch (extension) {
+            case "mka" -> "audio/x-matroska";
+            case "m4a" -> "audio/mp4";
+            default -> "application/octet-stream";
+        };
         launchSavePicker(suggested, mimeType, SAVE_FILE);
     }
 

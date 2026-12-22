@@ -1,14 +1,15 @@
 # MKV Track Extractor
 
-[Download the v1.2 APK](https://raw.githubusercontent.com/Dargeron/mkv-subtitles/apk/v1.2/MKV-Track-Extractor-v1.2.apk)
+[Download the v1.3 APK](https://raw.githubusercontent.com/Dargeron/mkv-subtitles/apk/v1.3/MKV-Track-Extractor-v1.3.apk)
 
-Open an MKV on Android 8.0 or later. Tap an audio or subtitle track, choose the export format when prompted, and save it with Android's file picker. The app works offline and streams from local files without loading the whole movie into memory. If a document provider supplies a sequential stream, the app stages a temporary local copy.
+Open an MKV or MP4 on Android 8.0 or later. Tap an audio or subtitle track, choose the export format when prompted, and save it with Android's file picker. The app works offline and streams from local files without loading the whole movie into memory. If a document provider supplies a sequential stream, the app stages a temporary local copy.
 
 Opening and exporting run in an Android foreground service. You can rotate the device, switch apps or turn off the screen while the operation continues. Allow notifications to see progress and cancel an active job from the notification.
 
 | Track | Output |
 | --- | --- |
-| Audio | `.mka` (original encoded audio, including surround or lossless formats) |
+| MKV audio | `.mka` (original encoded audio, including surround or lossless formats) |
+| MP4 audio | Audio-only `.m4a` (copied without re-encoding when Android can mux the codec) |
 | SubRip, ASS, SSA, WebVTT | `.srt`, original text format, or lossless `.mks` |
 | Blu-ray PGS | Image-based `.sup`, or lossless `.mks` |
 | Other subtitle tracks, including DVD VobSub and DVB | Lossless `.mks` (subtitle-only Matroska) |
