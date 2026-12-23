@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>MKV-Track-Extractor</AssemblyName>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <DebugType>none</DebugType>
+    <GenerateBindingRedirectsOutputType>false</GenerateBindingRedirectsOutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="PresentationFramework;PresentationCore;WindowsBase;System.Xaml;System.IO.Compression;System.Web.Extensions"/>
+    <EmbeddedResource Include="obj/media.zip" LogicalName="media.zip"/>
+    <EmbeddedResource Include="art.png" LogicalName="art.png"/>
+    <EmbeddedResource Include="Window.xaml" LogicalName="Window.xaml"/>
+  </ItemGroup>
+</Project>
