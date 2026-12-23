@@ -1,5 +1,17 @@
 # MKV Track Extractor
 
+## Windows 10 / 11 · x64
+
+[Download the portable Windows app (ZIP)](https://nightly.link/Dargeron/mkv-subtitles/actions/runs/51277723651/Windows-x64.zip) · [GitHub Actions download (sign-in)](https://github.com/Dargeron/mkv-subtitles/actions/runs/51277723651/artifacts/17639895018) · [Windows build and format details](windows/README.md)
+
+Extract the ZIP and run **MKV-Track-Extractor-Windows-x64.exe**. Drop an MKV or MP4 onto the window, click an audio or subtitle track, then choose **Save as type**. Works offline with bundled FFmpeg. The app is unsigned.
+
+This tested build is available through March 22, 2027. For a new build, run the [Windows portable workflow](https://github.com/Dargeron/mkv-subtitles/actions/workflows/windows.yml) and download Windows-x64.
+
+EXE SHA-256 `0fcfd3379f9f220787a7c31f54beee2bd17fb974f4d6a81c7a7582699d362efc`
+
+## Android
+
 [Download the v1.3 APK](https://raw.githubusercontent.com/Dargeron/mkv-subtitles/apk/v1.3/MKV-Track-Extractor-v1.3.apk)
 
 Open an MKV or MP4 on Android 8.0 or later. Tap an audio or subtitle track, choose the export format when prompted, and save it with Android's file picker. The app works offline and streams from local files without loading the whole movie into memory. If a document provider supplies a sequential stream, the app stages a temporary local copy.
