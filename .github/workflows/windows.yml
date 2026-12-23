@@ -1,0 +1,22 @@
+name: Windows portable
+on:
+  push:
+    paths: ['windows/**.cs', 'windows/**.csproj']
+    branches: [main, windows-port]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: ./windows/build.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-x64
+          path: dist/*
+          if-no-files-found: error
