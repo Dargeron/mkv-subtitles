@@ -1,10 +1,74 @@
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#69F2D9</item>
-        <item name="android:windowBackground">#0B1120</item>
-        <item name="android:statusBarColor">#0B1120</item>
-        <item name="android:navigationBarColor">#0B1120</item>
-        <item name="android:windowLightStatusBar">false</item>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">@font/archivo_text</item>
+        <item name="android:colorAccent">@color/ink</item>
+        <item name="android:colorControlHighlight">@color/ripple</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/ink_soft</item>
+        <item name="android:windowBackground">@color/can</item>
+        <item name="android:statusBarColor">@color/can</item>
+        <item name="android:navigationBarColor">@color/navigation_bar</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+    </style>
+
+    <style name="Text">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:fontFamily">@font/archivo_text</item>
+        <item name="android:lineSpacingMultiplier">1.1</item>
+    </style>
+
+    <style name="Text.Soft">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/ink_soft</item>
+    </style>
+
+    <style name="Text.Strong">
+        <item name="android:fontFamily">@font/archivo_strong</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+
+    <style name="Text.Title">
+        <item name="android:fontFamily">@font/archivo_title</item>
+        <item name="android:textSize">@dimen/title</item>
+        <item name="android:lineSpacingMultiplier">1.0</item>
+    </style>
+
+    <style name="Button">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:minWidth">72dp</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:fontFamily">@font/archivo_strong</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:background">@drawable/button_plain</item>
+    </style>
+
+    <style name="Button.Main">
+        <item name="android:textColor">@color/on_marker</item>
+        <item name="android:background">@drawable/button_main</item>
+    </style>
+
+    <style name="Segment">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:minWidth">64dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:button">@null</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">@font/archivo_strong</item>
+        <item name="android:textColor">@color/segment_text</item>
+        <item name="android:background">@drawable/segment</item>
     </style>
 </resources>

@@ -1,0 +1,49 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/sheet"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/band"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/gutter">
+
+        <TextView
+            style="@style/Text.Strong"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/app_name"
+            android:textColor="@color/on_marker"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/open"
+            style="@style/Button"
+            android:background="@drawable/button_band"
+            android:drawableStart="@drawable/ic_open"
+            android:drawablePadding="8dp"
+            android:drawableTint="@color/on_marker"
+            android:minHeight="56dp"
+            android:text="@string/open_file"
+            android:textColor="@color/on_marker" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/title"
+        style="@style/Text.Title"
+        android:accessibilityHeading="true"
+        android:breakStrategy="simple"
+        android:ellipsize="end"
+        android:maxLines="6"
+        android:paddingStart="@dimen/gutter"
+        android:paddingTop="20dp"
+        android:paddingEnd="@dimen/gutter"
+        android:paddingBottom="18dp"
+        android:textIsSelectable="false" />
+
+    <include layout="@layout/facts" />
+</LinearLayout>

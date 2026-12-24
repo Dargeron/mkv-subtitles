@@ -1,0 +1,19 @@
+<resources>
+    <!-- Film can, its paper label, and the yellow that marks what will be saved. -->
+    <color name="can">#C6D0CC</color>
+    <color name="label">#F7F9F7</color>
+    <color name="ink">#17211E</color>
+    <color name="ink_soft">#485651</color>
+    <color name="rule">#C2CCC7</color>
+    <color name="outline">#74837D</color>
+    <color name="marker">#F5C329</color>
+    <color name="on_marker">#17211E</color>
+    <color name="marked_row">#FFF0B8</color>
+    <color name="film">#232E2A</color>
+    <color name="perforation">#C6D0CC</color>
+    <color name="film_image">#DCE5DF</color>
+    <color name="problem">#9F221B</color>
+    <color name="done">#17603F</color>
+    <color name="ripple">#2417211E</color>
+    <color name="notification">#17603F</color>
+</resources>

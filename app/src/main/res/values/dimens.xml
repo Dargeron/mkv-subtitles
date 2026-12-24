@@ -1,0 +1,9 @@
+<resources>
+    <dimen name="film">40dp</dimen>
+    <dimen name="pane">0dp</dimen>
+    <dimen name="gutter">16dp</dimen>
+    <dimen name="title">25sp</dimen>
+    <bool name="two_panes">false</bool>
+    <dimen name="corner">0dp</dimen>
+    <dimen name="panel_gap">0dp</dimen>
+</resources>

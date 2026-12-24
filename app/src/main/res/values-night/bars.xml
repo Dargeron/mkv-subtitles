@@ -1,0 +1,4 @@
+<resources>
+    <bool name="light_bars">false</bool>
+    <color name="navigation_bar">#151B19</color>
+</resources>

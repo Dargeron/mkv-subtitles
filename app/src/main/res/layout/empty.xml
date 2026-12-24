@@ -1,0 +1,123 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/empty_view"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal">
+
+    <LinearLayout
+        android:id="@+id/empty_film"
+        android:layout_width="@dimen/film"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical" />
+
+    <ScrollView
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <FrameLayout
+            android:id="@+id/empty_content"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="@dimen/gutter">
+
+            <com.dargeron.mkvtracks.WidthLimit
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:background="@drawable/sheet_round"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/Text.Strong"
+                    android:background="@drawable/band_round"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:paddingStart="@dimen/gutter"
+                    android:paddingEnd="@dimen/gutter"
+                    android:text="@string/app_name"
+                    android:textColor="@color/on_marker"
+                    android:textSize="16sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="@dimen/gutter"
+                    android:paddingTop="28dp"
+                    android:paddingEnd="@dimen/gutter"
+                    android:paddingBottom="28dp">
+
+                    <TextView
+                        android:id="@+id/empty_title"
+                        style="@style/Text.Title"
+                        android:accessibilityHeading="true"
+                        android:accessibilityLiveRegion="polite" />
+
+                    <TextView
+                        android:id="@+id/empty_body"
+                        style="@style/Text"
+                        android:layout_marginTop="10dp"
+                        android:textColor="@color/ink_soft"
+                        android:textSize="16sp" />
+
+                    <LinearLayout
+                        android:id="@+id/empty_progress_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="20dp">
+
+                        <ProgressBar
+                            android:id="@+id/empty_progress"
+                            style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                            android:layout_width="0dp"
+                            android:layout_height="12dp"
+                            android:layout_weight="1"
+                            android:indeterminateTint="@color/ink"
+                            android:max="100"
+                            android:maxHeight="12dp"
+                            android:progressDrawable="@drawable/progress" />
+
+                        <TextView
+                            android:id="@+id/empty_percent"
+                            style="@style/Text.Strong"
+                            android:layout_width="wrap_content"
+                            android:fontFeatureSettings="tnum"
+                            android:gravity="end"
+                            android:minWidth="56dp" />
+                    </LinearLayout>
+
+                    <com.dargeron.mkvtracks.WrapLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="24dp">
+
+                        <Button
+                            android:id="@+id/empty_action"
+                            style="@style/Button.Main"
+                            android:minWidth="200dp"
+                            android:minHeight="56dp"
+                            android:text="@string/empty_action" />
+
+                        <Button
+                            android:id="@+id/empty_details_toggle"
+                            style="@style/Button"
+                            android:background="@drawable/button_band" />
+                    </com.dargeron.mkvtracks.WrapLayout>
+
+                    <TextView
+                        android:id="@+id/empty_details"
+                        style="@style/Text.Soft"
+                        android:layout_marginTop="12dp"
+                        android:fontFamily="monospace"
+                        android:textIsSelectable="true"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </com.dargeron.mkvtracks.WidthLimit>
+        </FrameLayout>
+    </ScrollView>
+</LinearLayout>

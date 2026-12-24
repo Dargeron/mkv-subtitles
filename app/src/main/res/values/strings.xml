@@ -1,0 +1,117 @@
+<resources>
+    <string name="app_name">MKV Track Extractor</string>
+
+    <string name="open_file">Open file</string>
+    <string name="empty_title">Open an MKV or MP4</string>
+    <string name="empty_body">Its audio and subtitle tracks are listed here. Save one, or mark several and save them together.</string>
+    <string name="empty_action">Choose a video</string>
+    <string name="fact_length">Length</string>
+    <string name="fact_size">Size</string>
+    <string name="fact_type">Type</string>
+    <string name="unknown">Not given</string>
+
+    <string name="audio">Audio</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="mark_all_audio">Mark all audio tracks</string>
+    <string name="mark_all_subtitles">Mark all subtitle tracks</string>
+    <string name="mark_track">Mark %s</string>
+    <string name="track_number">Track %d</string>
+    <plurals name="track_count">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+    <string name="flag_default">default</string>
+    <string name="flag_forced">forced</string>
+    <string name="flag_commentary">commentary</string>
+    <string name="flag_hearing_impaired">hard of hearing</string>
+    <string name="save_track">Save %1$s as %2$s</string>
+    <string name="saved_track">Saved as %s.</string>
+    <string name="saved_short">Saved</string>
+    <string name="no_tracks">This file has no audio or subtitle tracks.</string>
+    <string name="no_mp4_tracks">This file has no audio tracks.</string>
+    <plurals name="mp4_subtitles">
+        <item quantity="one">This file also has a subtitle track. Subtitles can only be saved from MKV files.</item>
+        <item quantity="other">This file also has %d subtitle tracks. Subtitles can only be saved from MKV files.</item>
+    </plurals>
+
+    <string name="save_as">Save as</string>
+    <string name="format_original">Original</string>
+    <string name="help_srt">SRT keeps the words and their timing, without styling.</string>
+    <string name="help_original">The original format keeps styling and positions.</string>
+    <string name="help_sup">These subtitles are pictures, so they cannot become text.</string>
+    <string name="help_mks">MKS is an exact copy, with fonts, in a Matroska file.</string>
+
+    <string name="hint_title">Tap a track to save it</string>
+    <string name="hint_body">To save several in one go, mark them first.</string>
+    <plurals name="marked">
+        <item quantity="one">%d track marked</item>
+        <item quantity="other">%d tracks marked</item>
+    </plurals>
+    <string name="marked_body">They are saved together in a folder that you choose.</string>
+    <string name="marked_body_one">You choose the name and place next.</string>
+    <plurals name="save_marked">
+        <item quantity="one">Save track</item>
+        <item quantity="other">Save %d tracks</item>
+    </plurals>
+    <string name="clear">Clear</string>
+
+    <string name="stage_reading">Reading the list of tracks</string>
+    <string name="stage_reopening">Reopening %s</string>
+    <string name="stage_copying">Copying the video, because its storage only allows reading from start to end</string>
+    <plurals name="stage_saving">
+        <item quantity="one">Saving a track</item>
+        <item quantity="other">Saving %d tracks</item>
+    </plurals>
+    <string name="stage_cancelling">Cancelling</string>
+    <string name="leave_hint">You can leave the app or turn off the screen.</string>
+    <string name="percent">%d%%</string>
+    <string name="cancel">Cancel</string>
+
+    <plurals name="saved">
+        <item quantity="one">Track saved</item>
+        <item quantity="other">%d tracks saved</item>
+    </plurals>
+    <string name="saved_in">In %s</string>
+    <string name="chosen_folder">the folder that you chose</string>
+    <string name="saved_cut_short">The video file is incomplete, so what you saved stops where the video does.</string>
+    <string name="partly_saved">%1$d of %2$d tracks saved</string>
+    <plurals name="not_saved">
+        <item quantity="one">The track was not saved</item>
+        <item quantity="other">The tracks were not saved</item>
+    </plurals>
+    <plurals name="track_problem">
+        <item quantity="one">Track %1$s: %2$s</item>
+        <item quantity="other">Tracks %1$s: %2$s</item>
+    </plurals>
+    <string name="save_failed">The track was not saved</string>
+    <string name="video_gone">The video is no longer open. Open it again, then save the track.</string>
+    <string name="cancelled">Cancelled</string>
+    <string name="cancelled_none">Nothing was saved.</string>
+    <plurals name="cancelled_some">
+        <item quantity="one">%1$d of %2$d tracks was already saved.</item>
+        <item quantity="other">%1$d of %2$d tracks were already saved.</item>
+    </plurals>
+    <string name="save_elsewhere">Save in another place</string>
+    <string name="interrupted_title">Saving was interrupted</string>
+    <plurals name="interrupted_body">
+        <item quantity="one">Android stopped the app before a track was finished.</item>
+        <item quantity="other">Android stopped the app before %d tracks were finished.</item>
+    </plurals>
+    <string name="continue_saving">Continue saving</string>
+    <string name="discard">Discard</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="details_show">Show details</string>
+    <string name="details_hide">Hide details</string>
+
+    <string name="open_failed">The video could not be opened</string>
+    <string name="open_cancelled">Opening was cancelled</string>
+    <string name="reopen_failed_title">%s is no longer available</string>
+    <string name="reopen_failed_body">It may have been moved, or Android ended the app\'s access to it. Open it again to go on.</string>
+    <string name="cut_short_title">This file is incomplete</string>
+    <string name="cut_short_body">It ends before it should, as a file does that is only partly downloaded. You can save its tracks up to that point.</string>
+    <string name="no_picker">This device has no file picker that the app can use.</string>
+    <string name="no_picker_title">Files could not be opened</string>
+
+    <string name="channel_name">Opening and saving</string>
+    <string name="channel_description">Progress and results while the app works out of sight</string>
+</resources>

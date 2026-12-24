@@ -1,0 +1,17 @@
+<resources>
+    <color name="can">#151B19</color>
+    <color name="label">#222B28</color>
+    <color name="ink">#E9EFEB</color>
+    <color name="ink_soft">#A8B6B0</color>
+    <color name="rule">#3A4742</color>
+    <color name="outline">#7C8D86</color>
+    <color name="marker">#EDBD2F</color>
+    <color name="on_marker">#17211E</color>
+    <color name="marked_row">#3D3719</color>
+    <color name="film">#0C110F</color>
+    <color name="perforation">#46554F</color>
+    <color name="film_image">#B9C6BF</color>
+    <color name="problem">#FFA79D</color>
+    <color name="done">#83D3A9</color>
+    <color name="ripple">#24FFFFFF</color>
+</resources>

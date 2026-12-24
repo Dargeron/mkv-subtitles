@@ -10,13 +10,52 @@ android {
     defaultConfig {
         applicationId 'com.dargeron.mkvtracks'
         minSdk 26
-        targetSdk 34
-        versionCode 5
-        versionName '1.3'
+        targetSdk 35
+        versionCode 6
+        versionName '2.0'
+    }
+
+    // One permanent key for every build lets Android update the app in place. Without the variables,
+    // such as in a fresh clone, builds fall back to the local debug key.
+    def keystore = System.getenv('APPS_KEYSTORE')
+    if (keystore) {
+        signingConfigs {
+            personal {
+                storeFile file(keystore)
+                storeType 'PKCS12'
+                storePassword System.getenv('APPS_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('APPS_KEY_ALIAS')
+                keyPassword System.getenv('APPS_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            if (keystore) signingConfig signingConfigs.personal
+        }
+        release {
+            signingConfig keystore ? signingConfigs.personal : signingConfigs.debug
+        }
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources true
+            all {
+                maxHeapSize = '1536m'
+                // Lets the caller choose where Robolectric finds its Android versions.
+                systemProperties System.properties.findAll { it.key.toString().startsWith('robolectric.') || it.key.toString().startsWith('mkv.') }
+            }
+        }
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.17'
 }
