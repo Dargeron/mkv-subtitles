@@ -16,19 +16,29 @@ public class Track {
     public Dictionary<string,string> tags;
     public Dictionary<string,int> disposition;
     public bool Audio => codec_type == "audio";
-    public string Accent => Audio ? "#69F2D9" : "#FFC371";
-    public string Tile => Audio ? "#1B3B40" : "#433529";
     public string Glyph => Audio ? "M0,9 h3 v6 h-3 Z M5,4 h3 v16 h-3 Z M10,0 h3 v24 h-3 Z M15,6 h3 v12 h-3 Z M20,9 h3 v6 h-3 Z" :
         "F0 M0,0 H24 V18 H0 Z M2,2 H22 V16 H2 Z M4,8 H12 V10 H4 Z M14,8 H20 V10 H14 Z M4,12 H9 V14 H4 Z M11,12 H20 V14 H11 Z";
     string Tag(string key) => tags != null && tags.ContainsKey(key) ? tags[key] : "";
     bool Flag(string key) => disposition != null && disposition.ContainsKey(key) && disposition[key] == 1;
+    // Matroska files mostly use the older codes, which Windows does not know. "chi" is Chinese.
+    static readonly Dictionary<string,string> OldCodes = new Dictionary<string,string> {
+        {"alb","sq"},{"arm","hy"},{"baq","eu"},{"bur","my"},{"chi","zh"},{"cze","cs"},{"dut","nl"},{"fre","fr"},
+        {"geo","ka"},{"ger","de"},{"gre","el"},{"ice","is"},{"mac","mk"},{"mao","mi"},{"may","ms"},{"per","fa"},
+        {"rum","ro"},{"slo","sk"},{"tib","bo"},{"wel","cy"}
+    };
+    public string LanguageCode => Tag("language");
     public string Language {
         get {
-            var lang = Tag("language");
+            var lang = LanguageCode;
             if (lang == "" || lang == "und") return "Unknown language";
+            string code;
+            if (!OldCodes.TryGetValue(lang, out code)) code = lang;
+            // The file does not say which script, so neither does the name.
+            if (code == "zh" || code == "zho") return "中文  Chinese";
             var match = CultureInfo.GetCultures(CultureTypes.NeutralCultures).FirstOrDefault(c =>
-                c.ThreeLetterISOLanguageName == lang || c.TwoLetterISOLanguageName == lang);
-            return match?.EnglishName ?? lang;
+                c.Name == code || c.ThreeLetterISOLanguageName == code || c.TwoLetterISOLanguageName == code);
+            if (match == null) return lang;
+            return match.NativeName == match.EnglishName ? match.EnglishName : match.NativeName + "  " + match.EnglishName;
         }
     }
     public string Label => Tag("title") == "" ? Language : Tag("title");
@@ -64,12 +74,21 @@ class Media : IDisposable {
     readonly string folder = Path.Combine(Path.GetTempPath(),"MKVTracks-"+Guid.NewGuid().ToString("N"));
     public static Stream Resource(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
     public void Prepare() {
+        DeleteLeftovers();
         Directory.CreateDirectory(folder);
         using (var zip = new ZipArchive(Resource("media.zip"),ZipArchiveMode.Read))
             foreach (string name in new[]{"ffmpeg.exe","ffprobe.exe","LICENSE"})
                 using (var src = zip.GetEntry(name).Open())
                 using (var dest = new FileStream(Path.Combine(folder,name),FileMode.CreateNew))
                     src.CopyTo(dest);
+    }
+    // A crash or power cut leaves 220 MB of tools behind. Recent folders may belong to another open window.
+    static void DeleteLeftovers() {
+        try {
+            foreach (var old in new DirectoryInfo(Path.GetTempPath()).GetDirectories("MKVTracks-*"))
+                if (old.CreationTimeUtc < DateTime.UtcNow.AddDays(-3))
+                    try { old.Delete(true); } catch (IOException) {} catch (UnauthorizedAccessException) {}
+        } catch (IOException) {} catch (UnauthorizedAccessException) {}
     }
     public void Dispose() {
         try { if (Directory.Exists(folder)) Directory.Delete(folder,true); }
@@ -87,18 +106,27 @@ class Media : IDisposable {
             StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
         };
         using (var p = Process.Start(info))
-        using (token.Register(()=>{try { p.Kill(); } catch (InvalidOperationException) {} catch (System.ComponentModel.Win32Exception) {} })) {
+        using (token.Register(()=>Kill(p))) {
             var errors = p.StandardError.ReadToEndAsync();
             var result = new StringBuilder();
-            string row;
-            while ((row=p.StandardOutput.ReadLine()) != null)
-                if (line==null) result.AppendLine(row); else line(row);
+            try {
+                string row;
+                while ((row=p.StandardOutput.ReadLine()) != null)
+                    if (line==null) result.AppendLine(row); else line(row);
+            } catch {
+                // Without this the tool would run on and keep its unfinished file open.
+                Kill(p);
+                throw;
+            }
             p.WaitForExit();
             token.ThrowIfCancellationRequested();
             if (p.ExitCode!=0) throw new IOException(string.IsNullOrWhiteSpace(errors.Result) ? "Unable to process this track." :
                 errors.Result.Substring(0, Math.Min(900,errors.Result.Length)));
             return result.ToString();
         }
+    }
+    static void Kill(Process p) {
+        try { p.Kill(); } catch (InvalidOperationException) {} catch (System.ComponentModel.Win32Exception) {}
     }
     public Movie Scan(string file,CancellationToken token) {
         string json=Run("ffprobe","-of json -show_entries format=duration:stream=index,codec_type,codec_name,channels:stream_tags=title,language:stream_disposition=default,forced"+Input(file),token);
@@ -114,11 +142,14 @@ class Media : IDisposable {
             throw new IOException("Choose a listed output format.");
         string codec = ext=="srt" && track.codec_name!="subrip" ? "srt" : "copy";
         string mux = ext=="mks" || ext=="mka" ? "matroska" : ext=="m4a" ? "ipod" : ext=="ssa" ? "ass" : ext=="vtt" ? "webvtt" : ext;
+        // -map_metadata -1 also drops the language, which players need to pick a track.
+        string language = track.LanguageCode.Length > 0 && track.LanguageCode.Length < 12 &&
+            track.LanguageCode.All(c=>c<128 && (char.IsLetterOrDigit(c) || c=='-')) ? " -metadata:s:0 language="+track.LanguageCode : "";
         var temp=Path.Combine(Path.GetDirectoryName(output),".mkvtracks-"+Guid.NewGuid().ToString("N")+"."+ext);
         try {
             int last=-1;
             Run("ffmpeg","-nostdin -n -xerror -progress pipe:1"+Input(file)+" -map 0:"+track.index+
-                " -map_chapters -1 -map_metadata -1 -c "+codec+" -f "+mux+" \""+temp+"\"",token,row=>{
+                " -map_chapters -1 -map_metadata -1"+language+" -c "+codec+" -f "+mux+" \""+temp+"\"",token,row=>{
                 long us;
                 if (duration>0 && row.StartsWith("out_time_us=") && long.TryParse(row.Substring(12),out us)) {
                     int n=(int)Math.Max(0,Math.Min(99,us/10000.0/duration));

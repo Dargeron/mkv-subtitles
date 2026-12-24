@@ -2,6 +2,8 @@
 
 ## Windows 10 / 11 · x64
 
+The linked build below comes from the first Windows release. The source in this repository has since changed (colours, language names, language tags in saved files), and those changes have not been built or run on Windows yet.
+
 [Download the portable Windows app (ZIP)](https://nightly.link/Dargeron/mkv-subtitles/actions/runs/51277723651/Windows-x64.zip) · [GitHub Actions download (sign-in)](https://github.com/Dargeron/mkv-subtitles/actions/runs/51277723651/artifacts/17639895018) · [Windows build and format details](windows/README.md)
 
 Extract the ZIP and run **MKV-Track-Extractor-Windows-x64.exe**. Drop an MKV or MP4 onto the window, click an audio or subtitle track, then choose **Save as type**. Works offline with bundled FFmpeg. The app is unsigned.
@@ -12,22 +14,44 @@ EXE SHA-256 `0fcfd3379f9f220787a7c31f54beee2bd17fb974f4d6a81c7a7582699d362efc`
 
 ## Android
 
-[Download the v1.3 APK](https://raw.githubusercontent.com/Dargeron/mkv-subtitles/apk/v1.3/MKV-Track-Extractor-v1.3.apk)
+The latest released APK is [v1.3](https://raw.githubusercontent.com/Dargeron/mkv-subtitles/apk/v1.3/MKV-Track-Extractor-v1.3.apk). The source in this repository is version 2.0.
 
-Open an MKV or MP4 on Android 8.0 or later. Tap an audio or subtitle track, choose the export format when prompted, and save it with Android's file picker. The app works offline and streams from local files without loading the whole movie into memory. If a document provider supplies a sequential stream, the app stages a temporary local copy.
+Open an MKV or MP4 on Android 8.0 or later. The app lists its audio and subtitle tracks. Tap one to save it, or mark several and save them together in a folder. Nothing leaves the device, and the app has no network permission.
 
-Opening and exporting run in an Android foreground service. You can rotate the device, switch apps or turn off the screen while the operation continues. Allow notifications to see progress and cancel an active job from the notification.
-
-| Track | Output |
+| Track | Saved as |
 | --- | --- |
-| MKV audio | `.mka` (original encoded audio, including surround or lossless formats) |
-| MP4 audio | Audio-only `.m4a` (copied without re-encoding when Android can mux the codec) |
-| SubRip, ASS, SSA, WebVTT | `.srt`, original text format, or lossless `.mks` |
-| Blu-ray PGS | Image-based `.sup`, or lossless `.mks` |
-| Other subtitle tracks, including DVD VobSub and DVB | Lossless `.mks` (subtitle-only Matroska) |
+| MKV audio | `.mka`, the original encoded audio, including surround and lossless formats |
+| MP4 audio | `.m4a`, without re-encoding, if Android can write the codec to that format |
+| SubRip, ASS, SSA, WebVTT | `.srt`, the original format, or `.mks` |
+| Blu-ray PGS | `.sup` (images), or `.mks` |
+| Other subtitle tracks, such as DVD VobSub and DVB | `.mks` |
 
-SubRip conversion keeps the text and timing. Use the original format to keep effects such as styling, positioning, and karaoke. Image-based subtitles stay as images. Text and PGS export supports uncompressed tracks, header stripping, and zlib. The Matroska option preserves the original encoded track for codecs or content encodings that lack a standalone exporter.
+SRT keeps the words and their timing. The original format also keeps styling, positions and karaoke. `.mks` is an exact copy of the track, with attached fonts, in a Matroska file. Image subtitles stay images. The choice is above the list of subtitles and applies to all of them.
 
-Build with JDK 17, Gradle 8.9 and Android SDK 35 using `gradle assembleDebug`. GitHub Actions publishes a signed debug APK as a build artifact.
+### How it finds tracks quickly
 
-The container implementation follows [RFC 9559](https://www.rfc-editor.org/rfc/rfc9559.html) and the [Matroska subtitle mappings](https://www.matroska.org/technical/subtitles.html).
+- If the file has an index of its subtitles and totals to check it against, as files from mkvmerge do, the app reads only the subtitle blocks. It uses the index only if following it leads to exactly as many frames as the file says there are.
+- Otherwise it reads every block header and skips the video data between them. For files with a high bit rate, several threads share the work. This finds every line, with or without an index.
+- Any number of marked tracks from an MKV is saved in one pass through the file.
+
+If the storage provider only delivers a stream, the app makes a temporary copy first.
+
+### What it remembers
+
+The open video, the marked tracks, the subtitle format and the last result are still there after a rotation or after Android ends the app. A save goes on while the app is in the background or the screen is off. If Android ends the app during a save, the app offers to continue it, starting again with the tracks that were not finished. Files saved in a folder are called `.part` until they are complete.
+
+A video that is only partly downloaded can be opened. The app says so, and saves its tracks up to where the file ends. If a file is damaged in the middle, saving stops with an error, so that no subtitles go missing unnoticed.
+
+### Building
+
+JDK 17 or later, Gradle 8.9 or later and Android SDK 35:
+
+```
+gradle testDebugUnitTest assembleRelease
+```
+
+With the environment variables `APPS_KEYSTORE` (a PKCS12 file), `APPS_KEYSTORE_PASSWORD` and `APPS_KEY_ALIAS`, all builds are signed with that key, so that Android can update the app in place. Without them, builds use the local debug key. GitHub Actions reads the same key from the secrets `APPS_KEYSTORE_BASE64`, `APPS_KEYSTORE_PASSWORD` and `APPS_KEY_ALIAS`.
+
+The tests build unusual and damaged Matroska files, compare results with ffmpeg if it is installed, and show the real screens with Robolectric. Add `-Dmkv.shots=FOLDER` to save pictures of them.
+
+The container code follows [RFC 9559](https://www.rfc-editor.org/rfc/rfc9559.html) and the [Matroska subtitle mappings](https://www.matroska.org/technical/subtitles.html). The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo), used under the [SIL Open Font License](app/src/main/assets/licences/Archivo-OFL.txt).
