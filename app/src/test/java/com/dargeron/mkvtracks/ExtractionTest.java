@@ -214,6 +214,8 @@ public class ExtractionTest {
                 indexedFile(2, true, 0, 1, 2),   // The totals are wrong.
                 indexedFile(3, true, 0, 0, 2),   // One entry is repeated.
                 indexedFile(3, false, 0, 1, 2),  // No positions inside the clusters.
+                indexedFile(2, true, 0, 2),      // The index and the totals agree, and both miss a line.
+                indexedFile(1, true, 0),         // The same, for a whole cluster at the end.
                 indexedFile(3, true) }) {
             Result result = extract(file, "1.srt");
             assertEquals("walk", result.method);

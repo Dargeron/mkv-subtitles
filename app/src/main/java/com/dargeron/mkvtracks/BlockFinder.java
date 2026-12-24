@@ -25,6 +25,9 @@ final class BlockFinder {
     /** About 5 megabits per second. */
     private static final int DENSE_BYTES_PER_MS = 625;
 
+    /** Clusters read in full to check an index. */
+    private static final int SAMPLES = 6;
+
     private final Matroska video;
     private final int threads;
     private final Map<Long, BlockList> found = new HashMap<>();
@@ -176,12 +179,14 @@ final class BlockFinder {
                 if (list == null) return false;
                 lists.put(track.number, list);
             }
-            // Attachments can also follow the last cluster.
+            Matroska.Checkpoint checkpoint = at -> progress.update(99);
+            if (!matchesSamples(index, lists, reader, checkpoint)) return false;
+            // Clusters after the last one in the index would be a sign of lines that it does not list.
+            // Attachments can be there too.
             Part tail = new Part(video);
             long last = index.lastCluster();
-            boolean complete = new ClusterWalker(video, reader, tail, at -> progress.update(99))
-                    .walk(last, video.segmentEnd);
-            if (!complete) return false;
+            if (!new ClusterWalker(video, reader, tail, checkpoint).walk(last, video.segmentEnd)) return false;
+            if (!agree(tail, lists, last, video.segmentEnd)) return false;
             for (long[] range : tail.attachments) attachments.put(range[0], range[1]);
         } catch (DamagedException | CutShortException error) {
             return false;
@@ -241,6 +246,49 @@ final class BlockFinder {
         }
         list.closeCluster(clusterTime);
         return frames == track.frameCount ? list : null;
+    }
+
+    /**
+     * Reads some clusters in full, to test the index and the totals against what is really there. Both
+     * come from the same program, so a fault could affect them alike. Half of the samples are clusters
+     * in which the index lists nothing for the wanted tracks, where missing lines would hide.
+     */
+    private boolean matchesSamples(CueIndex index, Map<Long, BlockList> lists, EbmlReader reader,
+                                   Matroska.Checkpoint checkpoint) throws IOException {
+        long[] clusters = index.clusters();
+        long[] silent = new long[clusters.length];
+        int silentCount = 0;
+        for (int i = 0; i < clusters.length; i++) {
+            long end = i + 1 < clusters.length ? clusters[i + 1] : video.segmentEnd;
+            int listed = 0;
+            for (BlockList list : lists.values()) listed += list.countBetween(clusters[i], end);
+            if (listed == 0) silent[silentCount++] = clusters[i];
+        }
+        return matchesSamples(clusters, clusters.length, lists, reader, checkpoint)
+                && matchesSamples(silent, silentCount, lists, reader, checkpoint);
+    }
+
+    private boolean matchesSamples(long[] clusters, int count, Map<Long, BlockList> lists, EbmlReader reader,
+                                   Matroska.Checkpoint checkpoint) throws IOException {
+        int samples = Math.min(SAMPLES, count);
+        for (int i = 0; i < samples; i++) {
+            long start = clusters[(int) ((long) count * i / samples)];
+            reader.position = start;
+            reader.next(video.segmentEnd);
+            if (reader.id != Matroska.CLUSTER || reader.unknownSize || reader.clipped) return false;
+            long end = reader.end;
+            Part part = new Part(video);
+            if (!new ClusterWalker(video, reader, part, checkpoint).walkCluster(end, false)) return false;
+            if (!agree(part, lists, start, end)) return false;
+        }
+        return true;
+    }
+
+    private static boolean agree(Part walked, Map<Long, BlockList> lists, long from, long to) {
+        for (Map.Entry<Long, BlockList> entry : lists.entrySet()) {
+            if (walked.lists.get(entry.getKey()).size != entry.getValue().countBetween(from, to)) return false;
+        }
+        return true;
     }
 
     private static long clusterTime(EbmlReader reader, long clusterEnd) throws IOException {

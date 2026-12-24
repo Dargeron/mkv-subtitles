@@ -44,6 +44,16 @@ final class BlockList {
         openCluster = size;
     }
 
+    /** Number of blocks that start in a stretch of the file. The list must be in file order. */
+    int countBetween(long from, long to) {
+        return firstFrom(to) - firstFrom(from);
+    }
+
+    private int firstFrom(long position) {
+        int found = Arrays.binarySearch(starts, 0, size, position);
+        return found < 0 ? -found - 1 : found;
+    }
+
     long start(int index) {
         return starts[index];
     }

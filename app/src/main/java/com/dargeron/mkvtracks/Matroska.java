@@ -447,7 +447,8 @@ final class Matroska {
             }
             reader.position = child.end;
         }
-        if (uid == 0 || app.isEmpty() || !app.equals(writingApp) || !date.equals(writingDate)) return;
+        if (uid == 0 || app.isEmpty() || date.isEmpty()) return;
+        if (!app.equals(writingApp) || !date.equals(writingDate)) return;
         for (Track track : tracks) {
             if (track.uid != uid) continue;
             track.frameCount = count(frames);
