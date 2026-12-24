@@ -14,7 +14,7 @@ EXE SHA-256 `0fcfd3379f9f220787a7c31f54beee2bd17fb974f4d6a81c7a7582699d362efc`
 
 ## Android
 
-The latest released APK is [v1.3](https://raw.githubusercontent.com/Dargeron/mkv-subtitles/apk/v1.3/MKV-Track-Extractor-v1.3.apk). The source in this repository is version 2.0.
+[Download the APK from Releases](https://github.com/Dargeron/mkv-subtitles/releases/latest). Uninstall version 1.x first, because its signing key was different.
 
 Open an MKV or MP4 on Android 8.0 or later. The app lists its audio and subtitle tracks. Tap one to save it, or mark several and save them together in a folder. Nothing leaves the device, and the app has no network permission.
 
