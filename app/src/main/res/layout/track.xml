@@ -92,7 +92,7 @@
                 style="@style/Text.Strong"
                 android:layout_width="wrap_content"
                 android:layout_marginStart="6dp"
-                android:minWidth="42sp"
+                android:minWidth="46sp"
                 android:textSize="16sp" />
         </LinearLayout>
     </LinearLayout>

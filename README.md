@@ -30,7 +30,7 @@ SRT keeps the words and their timing. The original format also keeps styling, po
 
 ### How it finds tracks quickly
 
-- If the file has an index of its subtitles and totals to check it against, as files from mkvmerge do, the app reads only the subtitle blocks. It uses the index only if following it leads to exactly as many frames as the file says there are.
+- If the file has an index of its subtitles and totals to check it against, as files from mkvmerge do, the app reads only the subtitle blocks. It uses the index only if following it leads to exactly as many frames as the file says there are, and if a sample of clusters read in full agrees with it.
 - Otherwise it reads every block header and skips the video data between them. For files with a high bit rate, several threads share the work. This finds every line, with or without an index.
 - Any number of marked tracks from an MKV is saved in one pass through the file.
 

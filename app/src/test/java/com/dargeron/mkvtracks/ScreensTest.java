@@ -29,6 +29,7 @@ import org.robolectric.annotation.GraphicsMode;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 
 /**
@@ -42,6 +43,8 @@ public class ScreensTest {
     private static final String PHONE = "w411dp-h891dp-port-xhdpi";
     private static final String[] LAYOUTS = { LANDSCAPE, PORTRAIT, PHONE };
     private static final String[] LAYOUT_NAMES = { "tablet-landscape", "tablet-portrait", "phone" };
+
+    private static final long EPISODE = 1_462_000_000L;
 
     private ExtractionSession session;
     private boolean details;
@@ -73,7 +76,7 @@ public class ScreensTest {
         byte[] cluster = element(Matroska.CLUSTER, time(1000), group(4, 0, 1000, "你好"), group(5, 0, 1000, "你好"),
                 group(6, 0, 1000, "0,0,Main,,0,0,0,,Hello"), simple(2, 0, new byte[9]), simple(3, 0, new byte[9]),
                 group(8, 0, 1000, "Hola"));
-        return file(element(Matroska.INFO, uint(0x2AD7B1, 1_000_000), element(0x4489,
+        byte[] content = join(element(Matroska.INFO, uint(0x2AD7B1, 1_000_000), element(0x4489,
                         bigEndian(Double.doubleToLongBits(2_712_000), 8))),
                 tracks(audio(2, "A_EAC3", 6, "chi", "", true), audio(3, "A_AAC", 2, "eng", "Commentary with the director", false),
                         subtitle(4, "S_TEXT/UTF8", "chi", "zh-Hans", "Simplified, SDH", uint(0x55AB, 1)),
@@ -84,6 +87,19 @@ public class ScreensTest {
                         subtitle(11, "S_TEXT/UTF8", "tha", "", "", quiet), subtitle(12, "S_TEXT/UTF8", "ara", "", "", quiet),
                         subtitle(13, "S_TEXT/UTF8", "und", "", "", quiet)),
                 cluster);
+        // The rest of a real episode, as one empty element that takes up no space on disk.
+        byte[] rest = join(id(0xEC), bigEndian((EPISODE - content.length - 9) | (1L << 56), 8));
+        return join(header(), id(Matroska.SEGMENT), bigEndian(EPISODE | (1L << 56), 8), content, rest);
+    }
+
+    private void openShow(String name) throws IOException {
+        byte[] start = show();
+        Files.write(FakeStorage.file(name).toPath(), start);
+        try (RandomAccessFile file = new RandomAccessFile(FakeStorage.file(name), "rw")) {
+            file.setLength(header().length + 12 + EPISODE);
+        }
+        session.open(FakeStorage.document(name));
+        settle();
     }
 
     private void open(String name, byte[] data) throws IOException {
@@ -154,7 +170,7 @@ public class ScreensTest {
     @Test
     public void everyState() throws IOException {
         shoot("1-empty");
-        open("The.Long.Season.S01E03.1080p.WEB-DL.H264.AAC.mkv", show());
+        openShow("The.Long.Season.S01E03.1080p.WEB-DL.H264.AAC.mkv");
         shoot("2-loaded");
         session.mark(session.tracks(false).subList(0, 3), true);
         shoot("3-marked");
@@ -197,7 +213,7 @@ public class ScreensTest {
 
     @Test
     public void rotationKeepsTheListWhereItWas() throws IOException {
-        open("Show.mkv", show());
+        openShow("Show.mkv");
         RuntimeEnvironment.setQualifiers(PHONE);
         Bundle state = new Bundle();
         try (ActivityController<MainActivity> first = Robolectric.buildActivity(MainActivity.class)) {
