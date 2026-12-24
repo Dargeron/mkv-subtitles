@@ -13,50 +13,74 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Lists and copies the audio of MP4 files with Android's own reader and writer. */
 final class Mp4Audio {
     private static final int DEFAULT_BUFFER_SIZE = 1024 * 1024;
     private static final int MAX_SAMPLE_SIZE = 16 * 1024 * 1024;
 
-    static List<MediaTrack> tracks(FileDescriptor source, Matroska.Progress progress) throws IOException {
+    static final class Description {
+        final List<MediaTrack> tracks = new ArrayList<>();
+        long durationMillis;
+        /** Subtitle tracks that the file has but this app cannot save. */
+        int subtitles;
+    }
+
+    static Description describe(FileDescriptor source, Matroska.Progress progress) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         try {
-            extractor.setDataSource(source);
-            List<MediaTrack> tracks = new ArrayList<>();
+            open(extractor, source);
+            Description result = new Description();
             for (int i = 0; i < extractor.getTrackCount(); i++) {
                 progress.update(-1);
                 MediaFormat format = extractor.getTrackFormat(i);
                 String mime = format.getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("audio/")) {
-                    AudioTrack track = new AudioTrack();
-                    track.number = i + 1L;
-                    track.type = MediaTrack.AUDIO;
-                    track.codec = MediaFormat.MIMETYPE_AUDIO_AAC.equals(mime) ? "AAC" : mime;
-                    String language = format.getString(MediaFormat.KEY_LANGUAGE);
-                    if (language != null && !language.isEmpty()) track.language = language;
-                    tracks.add(track);
+                if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    result.durationMillis = Math.max(result.durationMillis,
+                            format.getLong(MediaFormat.KEY_DURATION) / 1000);
                 }
+                if (mime == null) continue;
+                if (mime.startsWith("audio/")) result.tracks.add(audioTrack(i, mime, format));
+                else if (mime.startsWith("text/") || mime.contains("tx3g")) result.subtitles++;
             }
-            return tracks;
+            return result;
         } finally {
             extractor.release();
         }
+    }
+
+    private static void open(MediaExtractor extractor, FileDescriptor source) throws IOException {
+        try {
+            extractor.setDataSource(source);
+        } catch (IOException | IllegalArgumentException error) {
+            throw new MediaException("This is not an MKV or MP4 video, or it is damaged.", error);
+        }
+    }
+
+    private static MediaTrack audioTrack(int index, String mime, MediaFormat format) {
+        AudioTrack track = new AudioTrack();
+        track.number = index + 1L;
+        track.type = MediaTrack.AUDIO;
+        track.codec = mime;
+        String language = format.getString(MediaFormat.KEY_LANGUAGE);
+        if (language != null && !language.isEmpty()) track.language = language;
+        if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+            track.channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+        }
+        return track;
     }
 
     static void export(FileDescriptor source, MediaTrack track, File destination,
                        Matroska.Progress progress) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         try {
-            extractor.setDataSource(source);
+            open(extractor, source);
             int index = (int) (track.number - 1);
+            if (index >= extractor.getTrackCount()) throw changed();
             MediaFormat format = extractor.getTrackFormat(index);
             String mime = format.getString(MediaFormat.KEY_MIME);
-            if (mime == null || !mime.startsWith("audio/")) {
-                throw new IOException("The selected MP4 track is no longer an audio track.");
-            }
+            if (mime == null || !mime.startsWith("audio/")) throw changed();
             extractor.selectTrack(index);
-            if (extractor.getSampleTrackIndex() == -1) {
-                throw new IOException("The selected audio track contains no samples.");
-            }
+            if (extractor.getSampleTrackIndex() == -1) throw empty();
 
             MediaMuxer muxer = new MediaMuxer(destination.getAbsolutePath(),
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -66,10 +90,16 @@ final class Mp4Audio {
                     outputTrack = muxer.addTrack(format);
                     muxer.start();
                 } catch (IllegalArgumentException | IllegalStateException error) {
-                    throw new IOException("This device cannot save " + mime + " audio as .m4a.", error);
+                    throw new MediaException("Android on this device cannot put " + Formats.codec(track)
+                            + " audio in an .m4a file.", error);
                 }
-                copyAudio(extractor, muxer, outputTrack, format, progress);
-                muxer.stop();
+                try {
+                    copyAudio(extractor, muxer, outputTrack, format, progress);
+                    muxer.stop();
+                } catch (IllegalArgumentException | IllegalStateException error) {
+                    throw new MediaException("Android could not copy this audio track. The file may be damaged, "
+                            + "or the device may be out of space.", error);
+                }
             } finally {
                 muxer.release();
             }
@@ -78,13 +108,21 @@ final class Mp4Audio {
         }
     }
 
+    private static MediaException changed() {
+        return new MediaException("The video has changed since it was opened. Open it again.");
+    }
+
+    private static MediaException empty() {
+        return new MediaException("This track is empty. The file lists it but holds no data for it.");
+    }
+
     private static void copyAudio(MediaExtractor extractor, MediaMuxer muxer, int outputTrack,
                                   MediaFormat format, Matroska.Progress progress) throws IOException {
         long duration = format.containsKey(MediaFormat.KEY_DURATION)
                 ? format.getLong(MediaFormat.KEY_DURATION) : -1;
         int maxInputSize = format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)
                 ? format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) : DEFAULT_BUFFER_SIZE;
-        ByteBuffer buffer = ByteBuffer.allocate(Math.max(DEFAULT_BUFFER_SIZE,
+        ByteBuffer buffer = ByteBuffer.allocateDirect(Math.max(DEFAULT_BUFFER_SIZE,
                 Math.min(MAX_SAMPLE_SIZE, maxInputSize)));
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         long firstTime = extractor.getSampleTime();
@@ -94,19 +132,17 @@ final class Mp4Audio {
             progress.update(duration > 0 ? (int) Math.min(99, 100.0 * time / duration) : -1);
             int flags = extractor.getSampleFlags();
             if ((flags & MediaExtractor.SAMPLE_FLAG_ENCRYPTED) != 0) {
-                throw new IOException("The chosen MP4 audio track is encrypted.");
+                throw new MediaException("This track is copy-protected and cannot be saved.");
             }
-            if ((flags & MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) {
-                throw new IOException("The chosen MP4 track contains incomplete audio frames.");
-            }
+            if ((flags & MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) throw unreadable();
 
             long expectedSize = Build.VERSION.SDK_INT >= 28 ? extractor.getSampleSize() : -1;
-            if (expectedSize > MAX_SAMPLE_SIZE) throw new IOException("An MP4 audio sample is too large.");
-            if (expectedSize > buffer.capacity()) buffer = ByteBuffer.allocate((int) expectedSize);
+            if (expectedSize > MAX_SAMPLE_SIZE) throw unreadable();
+            if (expectedSize > buffer.capacity()) buffer = ByteBuffer.allocateDirect((int) expectedSize);
             buffer.clear();
             int size = extractor.readSampleData(buffer, 0);
             if (size < 0 || size > buffer.capacity() || (expectedSize >= 0 && size != expectedSize)) {
-                throw new IOException("Could not read a complete MP4 audio sample.");
+                throw unreadable();
             }
             if (size > 0) {
                 int muxerFlags = (flags & MediaExtractor.SAMPLE_FLAG_SYNC) == 0
@@ -116,8 +152,12 @@ final class Mp4Audio {
                 written++;
             }
         } while (extractor.advance());
-        if (written == 0) throw new IOException("The selected audio track contains no samples.");
+        if (written == 0) throw empty();
         progress.update(99);
+    }
+
+    private static MediaException unreadable() {
+        return new MediaException("Part of this track could not be read. The file may be damaged.");
     }
 
     private static final class AudioTrack extends MediaTrack {
@@ -126,4 +166,6 @@ final class Mp4Audio {
             return "m4a";
         }
     }
+
+    private Mp4Audio() {}
 }
