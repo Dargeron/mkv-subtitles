@@ -19,7 +19,7 @@ jobs:
           APPS_SIGNING: ${{ secrets.APPS_SIGNING }}
         run: |
           if [ -z "$APPS_SIGNING" ]; then
-            echo "::warning::The repository secret APPS_SIGNING is not set yet. Releases need it."
+            echo "::warning::The repository secret APPS_SIGNING is not set. Releases get a throwaway signature."
             exit 0
           fi
           IFS=: read -r alias password keystore <<< "$APPS_SIGNING"

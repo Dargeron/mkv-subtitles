@@ -14,7 +14,7 @@ EXE SHA-256 `0fcfd3379f9f220787a7c31f54beee2bd17fb974f4d6a81c7a7582699d362efc`
 
 ## Android
 
-[Download the latest APK](https://github.com/Dargeron/mkv-subtitles/releases/latest/download/MKV-Track-Extractor.apk). Uninstall version 1.x first, because its signing key was different.
+[Download the latest APK](https://github.com/Dargeron/mkv-subtitles/releases/latest/download/MKV-Track-Extractor.apk). Uninstall any earlier version first, because releases have different signatures.
 
 Open an MKV or MP4 on Android 8.0 or later. The app lists its audio and subtitle tracks. Tap one to save it, or mark several and save them together in a folder. Nothing leaves the device, and the app has no network permission.
 
@@ -50,7 +50,7 @@ JDK 17 or later, Gradle 8.9 or later and Android SDK 35:
 gradle testDebugUnitTest assembleRelease
 ```
 
-With the environment variables `APPS_KEYSTORE` (a PKCS12 file), `APPS_KEYSTORE_PASSWORD` and `APPS_KEY_ALIAS`, all builds are signed with that key, so that Android can update the app in place. Without them, builds use the local debug key. GitHub signs releases with the secret `APPS_SIGNING`; see [AGENTS.md](AGENTS.md).
+With the environment variables `APPS_KEYSTORE` (a PKCS12 file), `APPS_KEYSTORE_PASSWORD` and `APPS_KEY_ALIAS`, all builds are signed with that key, so that Android can update the app in place. Without them, builds use the local debug key. GitHub signs releases with the secret `APPS_SIGNING` if it is set, and with a throwaway key otherwise; see [AGENTS.md](AGENTS.md).
 
 The tests build unusual and damaged Matroska files, compare results with ffmpeg if it is installed, and show the real screens with Robolectric. Add `-Dmkv.shots=FOLDER` to save pictures of them.
 

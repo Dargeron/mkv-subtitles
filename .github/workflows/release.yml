@@ -1,5 +1,7 @@
 # Publishes the app. When a version that has no release yet reaches main, this tests, builds and signs
 # it, and creates the release. Any other push to main does nothing. AGENTS.md explains how to ship.
+# Without the secret APPS_SIGNING the APK gets a throwaway signature, by Dargeron's choice. It installs,
+# but not over an earlier version, and the release says so.
 name: Publish release
 on:
   push:
@@ -42,14 +44,15 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
       APK: MKV-Track-Extractor.apk
-      # The permanent key. An APK signed with any other key cannot update the installed app.
+      # The permanent key, checked when APPS_SIGNING is set.
       CERTIFICATE: 394671bd379ae65173ea5b50a6207b5e69435eb279069cbd8f4a634c9968cdb4
     steps:
-      - name: The signing key is set up
+      - name: Choose the signature
         env:
           APPS_SIGNING: ${{ secrets.APPS_SIGNING }}
         run: |
-          test -n "$APPS_SIGNING" || { echo "::error::The repository secret APPS_SIGNING is missing. Add it, then run this workflow again."; exit 1; }
+          if [ -n "$APPS_SIGNING" ]; then echo "SIGNATURE=permanent" >> "$GITHUB_ENV"
+          else echo "SIGNATURE=throwaway" >> "$GITHUB_ENV"; echo "::warning::APPS_SIGNING is not set, so this APK gets a throwaway signature."; fi
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -71,12 +74,14 @@ jobs:
         env:
           APPS_SIGNING: ${{ secrets.APPS_SIGNING }}
         run: |
-          # The secret is one line: alias:password:keystore in base64.
-          IFS=: read -r APPS_KEY_ALIAS APPS_KEYSTORE_PASSWORD keystore <<< "$APPS_SIGNING"
-          echo "::add-mask::$APPS_KEYSTORE_PASSWORD"
-          export APPS_KEY_ALIAS APPS_KEYSTORE_PASSWORD APPS_KEYSTORE="$RUNNER_TEMP/apps.p12"
-          trap 'rm -f "$APPS_KEYSTORE"' EXIT
-          printf %s "$keystore" | tr -d '[:space:]' | base64 -d > "$APPS_KEYSTORE"
+          if [ "$SIGNATURE" = permanent ]; then
+            # The secret is one line: alias:password:keystore in base64.
+            IFS=: read -r APPS_KEY_ALIAS APPS_KEYSTORE_PASSWORD keystore <<< "$APPS_SIGNING"
+            echo "::add-mask::$APPS_KEYSTORE_PASSWORD"
+            export APPS_KEY_ALIAS APPS_KEYSTORE_PASSWORD APPS_KEYSTORE="$RUNNER_TEMP/apps.p12"
+            trap 'rm -f "$APPS_KEYSTORE"' EXIT
+            printf %s "$keystore" | tr -d '[:space:]' | base64 -d > "$APPS_KEYSTORE"
+          fi
           (gradle assembleRelease)
           cp app/build/outputs/apk/release/app-release.apk "$APK"
       - name: Check the APK
@@ -86,7 +91,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           code() { "$tools/aapt" dump badging "$1" | sed -nE "s/^package:.* versionCode='([0-9]+)'.*/\1/p"; }
           "$tools/apksigner" verify --print-certs "$APK" | tee certificate.txt
-          grep -q "certificate SHA-256 digest: $CERTIFICATE" certificate.txt || { echo "::error::Signed with the wrong key"; exit 1; }
+          test "$SIGNATURE" = throwaway || grep -q "certificate SHA-256 digest: $CERTIFICATE" certificate.txt || { echo "::error::Signed with the wrong key"; exit 1; }
           "$tools/aapt" dump badging "$APK" > badging.txt
           grep -q "versionName='$VERSION'" badging.txt
           if grep -q application-debuggable badging.txt; then echo "::error::This is a debuggable build"; exit 1; fi
@@ -102,5 +107,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cp "release-notes/$VERSION.md" notes.md
+          if [ "$SIGNATURE" = throwaway ]; then
+            printf '\n**Installing:** uninstall any earlier copy of this app first, because every version has a different signature. Uninstalling deletes what the app has stored, so save anything you need before.\n' >> notes.md
+          fi
           gh release create "v$VERSION" "$APK" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "MKV Track Extractor $VERSION" --notes-file "release-notes/$VERSION.md"
+            --title "MKV Track Extractor $VERSION" --notes-file notes.md

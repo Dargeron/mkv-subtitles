@@ -19,13 +19,19 @@ A merge that does not raise `versionName` publishes nothing, which is fine for d
 
 ### If it does not publish
 
-- *APPS_SIGNING is missing* (the job **signing-key** in **Test and build** shows this before a merge): only Dargeron can add it, under Settings → Secrets and variables → Actions. He has the value. Then run **Publish release** again from the Actions tab. Never ask him to paste it into a chat.
-- *Signed with the wrong key* or *versionCode must be higher*: the workflow protects the installed app. Fix the cause; do not remove the check.
+- *Signed with the wrong key* and *APPS_SIGNING is set, but it is not the right key*: the secret was pasted wrongly. Only Dargeron can replace it.
+- *versionCode must be higher*: Android refuses an older number. Raise it.
 - Creating releases, pushing tags or reading secrets directly may be refused in your session. That is expected. Use the steps above. The earlier releases, made with ChatGPT, were also published by a workflow and not by the assistant itself.
+
+### The signature
+
+Dargeron chose on 25 December 2026 to publish with throwaway signatures, so that he has nothing to set up. So **every new version means uninstalling the old one, which deletes the app's data**. Tell him that each time, and what to save first.
+
+The way out is ready: if he adds the repository secret `APPS_SIGNING` (he has the value; never ask for it in a chat), releases get the permanent signature, and later versions update in place. The job **signing-key** in **Test and build** shows whether it is set and correct. The first version after that still needs one uninstall.
 
 ### Never
 
-- Change the application id (`com.dargeron.mkvtracks`), the signing key or the certificate in `release.yml`. Android would refuse the update, and he would have to uninstall and lose his data.
+- Change the application id (`com.dargeron.mkvtracks`) or the certificate in `release.yml`.
 - Commit a keystore or a password.
 
 ## Build and test
