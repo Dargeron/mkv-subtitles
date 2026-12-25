@@ -19,9 +19,9 @@ A merge that does not raise `versionName` publishes nothing, which is fine for d
 
 ### If it does not publish
 
-- *APPS_SIGNING is missing*: only Dargeron can add it, under Settings → Secrets and variables → Actions. He has the value. Then run **Publish release** again from the Actions tab. Never ask him to paste it into a chat.
+- *APPS_SIGNING is missing* (the job **signing-key** in **Test and build** shows this before a merge): only Dargeron can add it, under Settings → Secrets and variables → Actions. He has the value. Then run **Publish release** again from the Actions tab. Never ask him to paste it into a chat.
 - *Signed with the wrong key* or *versionCode must be higher*: the workflow protects the installed app. Fix the cause; do not remove the check.
-- Creating releases or reading secrets directly may be refused in your session. That is expected. Use the steps above.
+- Creating releases, pushing tags or reading secrets directly may be refused in your session. That is expected. Use the steps above. The earlier releases, made with ChatGPT, were also published by a workflow and not by the assistant itself.
 
 ### Never
 

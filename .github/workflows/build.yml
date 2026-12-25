@@ -9,6 +9,32 @@ on:
 permissions:
   contents: read
 jobs:
+  # Tells whether the secret for release.yml is there and correct, before anything is merged. It never shows the key.
+  signing-key:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - id: key
+        env:
+          APPS_SIGNING: ${{ secrets.APPS_SIGNING }}
+        run: |
+          if [ -z "$APPS_SIGNING" ]; then
+            echo "::warning::The repository secret APPS_SIGNING is not set yet. Releases need it."
+            exit 0
+          fi
+          IFS=: read -r alias password keystore <<< "$APPS_SIGNING"
+          echo "::add-mask::$password"
+          trap 'rm -f "$RUNNER_TEMP/apps.p12"' EXIT
+          printf %s "$keystore" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/apps.p12" 2> /dev/null || true
+          if PASSWORD="$password" keytool -list -v -keystore "$RUNNER_TEMP/apps.p12" -storepass:env PASSWORD -alias "$alias" 2> /dev/null | grep -q '39:46:71:BD:37:9A:E6:51:73:EA:5B:50:A6:20:7B:5E:69:43:5E:B2:79:06:9C:BD:8F:4A:63:4C:99:68:CD:B4'; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::APPS_SIGNING is set, but it is not the right key. Copy the whole line again."
+            exit 1
+          fi
+      - name: The signing key is ready
+        if: steps.key.outputs.ready == 'true'
+        run: echo "Merging a new version will publish it."
   build:
     # A branch with a pull request would otherwise run twice.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
