@@ -1,0 +1,5 @@
+<resources>
+    <dimen name="film">48dp</dimen>
+    <dimen name="gutter">24dp</dimen>
+    <dimen name="title">32sp</dimen>
+</resources>

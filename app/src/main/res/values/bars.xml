@@ -1,0 +1,5 @@
+<resources>
+    <bool name="light_bars">true</bool>
+    <!-- Icons in the navigation bar can only be dark from Android 8.1. -->
+    <color name="navigation_bar">#17211E</color>
+</resources>

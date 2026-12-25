@@ -1,0 +1,88 @@
+<com.dargeron.mkvtracks.PanelScroll xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/panel"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="@dimen/panel_gap"
+    android:background="@drawable/sheet"
+    android:clipToPadding="false"
+    android:paddingStart="@dimen/gutter"
+    android:paddingTop="16dp"
+    android:paddingEnd="@dimen/gutter"
+    android:paddingBottom="16dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/panel_title"
+            style="@style/Text.Strong"
+            android:accessibilityLiveRegion="polite" />
+
+        <LinearLayout
+            android:id="@+id/progress_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="10dp"
+            android:paddingBottom="6dp">
+
+            <ProgressBar
+                android:id="@+id/progress"
+                style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                android:layout_width="0dp"
+                android:layout_height="12dp"
+                android:layout_weight="1"
+                android:indeterminateTint="@color/ink"
+                android:max="100"
+                android:maxHeight="12dp"
+                android:progressDrawable="@drawable/progress" />
+
+            <TextView
+                android:id="@+id/percent"
+                style="@style/Text.Strong"
+                android:layout_width="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:gravity="end"
+                android:minWidth="56dp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/panel_body"
+            style="@style/Text"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="8"
+            android:textColor="@color/ink_soft" />
+
+        <com.dargeron.mkvtracks.WrapLayout
+            android:id="@+id/panel_buttons"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp">
+
+            <Button
+                android:id="@+id/main_action"
+                style="@style/Button.Main" />
+
+            <Button
+                android:id="@+id/other_action"
+                style="@style/Button" />
+
+            <Button
+                android:id="@+id/details_toggle"
+                style="@style/Button"
+                android:background="@drawable/button_band" />
+        </com.dargeron.mkvtracks.WrapLayout>
+
+        <TextView
+            android:id="@+id/details"
+            style="@style/Text.Soft"
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:textIsSelectable="true"
+            android:textSize="12sp" />
+    </LinearLayout>
+</com.dargeron.mkvtracks.PanelScroll>

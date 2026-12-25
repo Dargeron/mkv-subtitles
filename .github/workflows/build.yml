@@ -1,12 +1,50 @@
-name: Build APK
-on: [push, workflow_dispatch]
+# Tests every change. The APK it makes has a throwaway signature: use it to try a change, not to
+# update an installed app. Signed APKs come from release.yml.
+name: Test and build
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  # Tells whether the secret for release.yml is there and correct, before anything is merged. It never shows the key.
+  signing-key:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - id: key
+        env:
+          APPS_SIGNING: ${{ secrets.APPS_SIGNING }}
+        run: |
+          if [ -z "$APPS_SIGNING" ]; then
+            echo "::warning::The repository secret APPS_SIGNING is not set. Releases get a throwaway signature."
+            exit 0
+          fi
+          IFS=: read -r alias password keystore <<< "$APPS_SIGNING"
+          echo "::add-mask::$password"
+          trap 'rm -f "$RUNNER_TEMP/apps.p12"' EXIT
+          printf %s "$keystore" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/apps.p12" 2> /dev/null || true
+          if PASSWORD="$password" keytool -list -v -keystore "$RUNNER_TEMP/apps.p12" -storepass:env PASSWORD -alias "$alias" 2> /dev/null | grep -q '39:46:71:BD:37:9A:E6:51:73:EA:5B:50:A6:20:7B:5E:69:43:5E:B2:79:06:9C:BD:8F:4A:63:4C:99:68:CD:B4'; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::APPS_SIGNING is set, but it is not the right key. Copy the whole line again."
+            exit 1
+          fi
+      - name: The signing key is ready
+        if: steps.key.outputs.ready == 'true'
+        run: echo "Merging a new version will publish it."
   build:
+    # A branch with a pull request would otherwise run twice.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: This version has release notes
+        run: |
+          version=$(sed -nE "s/^ *versionName '([^']+)'.*/\1/p" app/build.gradle)
+          test -n "$version" && test -s "release-notes/$version.md" || { echo "::error::release-notes/$version.md is missing"; exit 1; }
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -14,12 +52,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle assembleDebug
-      - name: Verify and name the APK
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk MKV-Track-Extractor.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose MKV-Track-Extractor.apk
+      - name: Keep Robolectric's Android files between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle') }}
+      # Some tests make movies with ffmpeg and measure the result. Without it they are skipped.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Test
+        run: gradle testDebugUnitTest lintDebug
+      - run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: MKV-Track-Extractor
-          path: MKV-Track-Extractor.apk
+          name: MKV-Track-Extractor-test-build
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error

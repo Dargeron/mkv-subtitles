@@ -86,7 +86,7 @@ class Program {
         try { await work(); ready=true; }
         catch(OperationCanceledException) { Status.Text="Cancelled."; }
         catch(Exception ex) {
-            Status.Text="Could not finish. "+(movie!=null?"Try another output format.":"Check the video file.");
+            Status.Text=movie!=null?"The track was not saved.":"The video could not be opened.";
             if(!closing) MessageBox.Show(win,ex.Message,"MKV Track Extractor",MessageBoxButton.OK,MessageBoxImage.Warning);
         } finally {
             SetThreadExecutionState(0x80000000);
@@ -117,7 +117,7 @@ class Program {
         Get<ScrollViewer>("Scroll").ScrollToTop();
         Status.Text=movie.streams.Length==0 ? "No audio or subtitle tracks found." : "Select a track to save it.";
         foreach(var group in movie.streams.GroupBy(t=>t.Audio).OrderByDescending(g=>g.Key)) {
-            Tracks.Children.Add(new TextBlock{Text=group.Key?"Audio":"Subtitles",Foreground=(Brush)new BrushConverter().ConvertFromString(group.First().Accent),
+            Tracks.Children.Add(new TextBlock{Text=group.Key?"Audio":"Subtitles",Foreground=win.Foreground,
                 FontSize=20,FontWeight=FontWeights.Bold,Margin=new Thickness(0,18,0,1)});
             foreach(var track in group) {
                 var button=new Button{Content=track,ContentTemplate=(DataTemplate)win.Resources["track"],Margin=new Thickness(0,8,0,0),
