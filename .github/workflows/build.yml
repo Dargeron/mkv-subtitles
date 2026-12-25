@@ -1,14 +1,24 @@
-name: Build APK
-on: [push, workflow_dispatch]
+# Tests every change. The APK it makes has a throwaway signature: use it to try a change, not to
+# update an installed app. Signed APKs come from release.yml.
+name: Test and build
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
+    # A branch with a pull request would otherwise run twice.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
-    env:
-      KEYSTORE_BASE64: ${{ secrets.APPS_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
+      - name: This version has release notes
+        run: |
+          version=$(sed -nE "s/^ *versionName '([^']+)'.*/\1/p" app/build.gradle)
+          test -n "$version" && test -s "release-notes/$version.md" || { echo "::error::release-notes/$version.md is missing"; exit 1; }
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,32 +31,13 @@ jobs:
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ hashFiles('app/build.gradle') }}
-      - name: Install tools for the comparison tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # Some tests make movies with ffmpeg and measure the result. Without it they are skipped.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Test
         run: gradle testDebugUnitTest lintDebug
-      # Without this key, every build would be signed differently, and Android would refuse to update the app.
-      - name: Use the permanent signing key
-        if: env.KEYSTORE_BASE64 != ''
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.APPS_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.APPS_KEY_ALIAS }}
-        run: |
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/apps.p12"
-          {
-            echo "APPS_KEYSTORE=$RUNNER_TEMP/apps.p12"
-            echo "APPS_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-            echo "APPS_KEY_ALIAS=$KEY_ALIAS"
-          } >> "$GITHUB_ENV"
       - run: gradle assembleRelease
-      - name: Verify and name the APK
-        run: |
-          cp app/build/outputs/apk/release/app-release.apk MKV-Track-Extractor.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose MKV-Track-Extractor.apk
-      - name: Delete the signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/apps.p12"
       - uses: actions/upload-artifact@v4
         with:
-          name: MKV-Track-Extractor
-          path: MKV-Track-Extractor.apk
+          name: MKV-Track-Extractor-test-build
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
